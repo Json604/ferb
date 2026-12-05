@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import FERBNotch
+@testable import NotchCore
 import FerbKit
 
 /// The top of a request's card. Owner 2026-12-04: "remove this green tick from phone and mac app both" (APP-1185), then,
@@ -46,5 +47,25 @@ final class SlipHeadTests: XCTestCase {
         XCTAssertEqual(model.slipTint(.blue("Paused")), .paused)
         XCTAssertEqual(model.slipTint(.done), .none)
         XCTAssertEqual(model.slipTint(.track([.running], words: "1 of 2")), .none)
+    }
+
+    /// A request in parts takes its parts' colour, as its card did before the redesign (the owner, 2026-12-05: "those red
+    /// or other color indicators as in our original??? i liked that"): red once a part couldn't be done, amber while one
+    /// asks him, blue while one is paused or once one was updated; a stopped part keeps none (ORCH-613).
+    // decision: APP-1188, ORCH-613
+    func testARequestInPartsTakesItsPartsColour() {
+        let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults("SlipHeadParts"))
+        func card(_ states: [String]) -> TurnCard {
+            TurnCard(["request_id": "R", "done": 0, "total": states.count,
+                      "rows": states.enumerated().map { ["part": "p\($0.offset)", "label": "Part", "state": $0.element] }],
+                     taskID: "T")!
+        }
+        let running = SlipMark.track([.running, .done], words: "1 of 2 done")
+        XCTAssertEqual(model.slipTint(running, card: card(["working", "failed"])), .failed)
+        XCTAssertEqual(model.slipTint(.done, card: card(["done", "failed"])), .failed, "still red once it ended")
+        XCTAssertEqual(model.slipTint(running, card: card(["asks", "failed"])), .asks, "waiting for him comes first")
+        XCTAssertEqual(model.slipTint(running, card: card(["working", "paused"])), .paused)
+        XCTAssertEqual(model.slipTint(running, card: card(["working", "done"])), .none)
+        XCTAssertEqual(model.slipTint(.stopped, card: card(["done", "stopped"])), .none)
     }
 }

@@ -61,7 +61,7 @@ struct SheetsView: View {
         case .camera:
             CameraView(model: model, insets: insets)
         // a running task's short view (kb PHN-725; FERB.app's TaskShortView): its picture, title, line, Watch live, Stop
-        case .task(let taskId):
+        case .task(let taskId, _):
             let r = ((model.ui.running?.tasks ?? []) + (model.temporaryRunning?.tasks ?? [])).first { $0.taskId == taskId }
             let shown = model.live.view
             // its steps, from the request's card or checklist in the chat (the same count as its slip, PHN-856)
@@ -88,7 +88,7 @@ struct SheetsView: View {
             .task(id: model.stoppedTasks.contains(taskId)) {
                 guard model.stoppedTasks.contains(taskId) else { return }
                 try? await Task.sleep(for: .seconds(1.2))
-                if case .task(taskId)? = model.sheet { close() }
+                if case .task(taskId, _)? = model.sheet { close() }
             }
         case .review:
             ReviewSheet(model: model, insets: insets, close: close)

@@ -853,11 +853,15 @@ extension NotchModel {
             // A result no attached chat showed would be replayed by `ferb chat`; this chat showed it.
             if let taskID, data["shown"] as? Bool == false { acknowledgeResults([taskID]) }
         case "cursor.point":
-            if let taskID, let kind = data["kind"] as? String,
+            // an act whose place was given ends: FERB's pointer rests there while the task works
+            if let taskID, data["phase"] as? String == "done" {
+                cursor?.done(taskID: taskID)
+            } else if let taskID, let kind = data["kind"] as? String,
                let r = (data["rect"] as? [Any])?.compactMap({ ($0 as? NSNumber)?.doubleValue }), r.count == 4 {
                 let display = (data["display"] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
                 cursor?.point(taskID: taskID, kind: kind, rect: CGRect(x: r[0], y: r[1], width: r[2], height: r[3]),
-                              display: display, label: runningTasks[taskID])
+                              display: display, label: runningTasks[taskID],
+                              wholeWindow: data["at"] as? String == "window")
             }
         case "task.progress":
             // APP-893: the task's plain live line (code's words, ORCH-531/532), the one source its card row, its short
@@ -879,6 +883,7 @@ extension NotchModel {
             guard let taskID, !taskID.isEmpty else { return }
             if event["topic"] as? String == "task.paused" {
                 pausedTasks.insert(taskID)
+                cursor?.end(taskID: taskID)              // a paused task isn't acting: its pointer fades
                 if let why = (data["why"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !why.isEmpty {
                     pausedWhy[taskID] = why
                 }

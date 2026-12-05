@@ -97,6 +97,10 @@ sealed interface ChatRow {
         val status: String? = null,
         val footer: String? = null,
         val footerLines: List<String> = emptyList(),
+        /** Each part's own live picture, by its step task id while its step works (FERB.app's RowPreview.watch). */
+        val watch: List<String?> = emptyList(),
+        /** Per part, each nested step's own live picture by its step task id while it works (FERB.app's feeder lines). */
+        val subWatch: List<List<String?>> = emptyList(),
         /** The card's colour as a whole (FERB.app's surfaceTint). */
         val tint: com.ferb.design.components.CardTint = com.ferb.design.components.CardTint.NONE,
     ) : ChatRow {
@@ -361,6 +365,16 @@ object ChatModel {
         return out
     }
 
+    /**
+     * Code's lines without the plan's stated list of steps (the plan event's lines open with its one line ending in a
+     * colon, "Here's the plan; I'm starting now. Reply to change anything:", then a "- " line per step), for a request
+     * whose parts or steps already show them; every other line (estimates, what it may send, where it works) stays.
+     */
+    fun withoutStatedSteps(lines: List<String>): List<String> {
+        if (lines.size < 2 || !lines[0].trim().endsWith(":") || !lines[1].startsWith("- ")) return lines
+        return lines.drop(1).dropWhile { it.startsWith("- ") }
+    }
+
     /** FERB's Markdown in a bubble, laid out by the phone library (kept per text). */
     private fun rich(key: String, text: String, tail: List<String> = emptyList(), fold: Fold = Fold.NONE, keep: Boolean = true,
                      quote: ReplyQuote? = null): ChatRow.Rich =
@@ -388,7 +402,10 @@ object ChatModel {
             val line = first.planLine ?: first.plan
             val said = (if (t.card == null) first.direct else emptyList()) + first.receiptsShown + listOfNotNull(line)
             val text = said.filter { it.isNotBlank() }.joinToString("\n\n")
-            val tail = if (first.planLine != null) first.planLines.filter { it.isNotBlank() } else emptyList()
+            val stated = if (first.planLine != null) first.planLines.filter { it.isNotBlank() } else emptyList()
+            // with its parts or steps shown under it, the plan's own list of steps isn't said again (FERB.app's
+            // FirstReplyView.withoutStatedSteps)
+            val tail = if (t.card != null || t.checklist != null) withoutStatedSteps(stated) else stated
             if (text.isNotEmpty() || tail.isNotEmpty()) out.add(rich("$e:first", text, tail, Fold.ANSWER, quote = t.firstReplyQuote))
         } else if (first == null) {
             // the plan as it streams (plain: FERB.app's PlanLineBlock)
@@ -469,6 +486,16 @@ object ChatModel {
             part(r.row, l?.kind ?: r.shows.kind, l?.words ?: r.shows.words, "$e:${r.row.part}").copy(
                 sub = feeders[r.row.part].orEmpty().map { f -> PlanPart(markOf(f.line.kind), f.label, f.line.words) })
         }
+        // FERB.app's feederLines: a nested step that works now shows its own picture, a step shared by two parts under
+        // the first only (APP-891: a picture shows once)
+        val shown = mutableSetOf<String>()
+        // FERB.app's ChecklistLine.isRunning: a running or repeating step
+        val runningKinds = setOf("running", "loop")
+        val subWatch = c.rows.map { r ->
+            feeders[r.row.part].orEmpty().map { f ->
+                f.stepTaskId.takeIf { it.isNotEmpty() && f.line.kind in runningKinds && shown.add(f.step) }
+            }
+        }
         // FERB.app's surfaceTint: amber while it asks, red when a part failed, blue when one was updated or paused
         val states = c.rows.map { it.row.state }.toSet()
         val tint = when {
@@ -477,9 +504,16 @@ object ChatModel {
             "paused" in states || "updated" in states -> com.ferb.design.components.CardTint.UPDATED
             else -> com.ferb.design.components.CardTint.NONE
         }
+        // FERB.app's RowPreview.watch: a row whose own step works now (starting, running, retrying, checking) and that
+        // isn't answered at once shows that step's picture
+        val watch = c.rows.map { r ->
+            val kind = liveRows[r.row.part]?.kind
+            r.row.stepTaskId?.takeIf { it.isNotEmpty() && !r.row.direct && kind in setOf("starting", "running", "retrying", "checking", "working") }
+        }
         return ChatRow.Task("$e:card", c.taskId.ifEmpty { t.taskId }, c.headline ?: planLine ?: t.taskName.orEmpty(),
             c.done.toInt(), c.total.toInt(), parts,
-            status = live?.cardLine, footer = c.line, footerLines = c.linesShown, tint = tint)
+            status = live?.cardLine, footer = c.line, footerLines = c.linesShown, watch = watch,
+            subWatch = if (subWatch.any { s -> s.any { it != null } }) subWatch else emptyList(), tint = tint)
     }
 
     /**
@@ -531,6 +565,7 @@ object ChatModel {
             }
             PlanPart(kind, s.label, l?.words ?: lines[s.id]?.words)
         }
+        // one ask's steps show no picture of their own: its task's is in the work row (APP-1180), as on FERB.app
         // FERB.app's count ("1 of 2", ChecklistLine kinds): the steps done now, live while it runs (kb APP-1159), else as
         // they ended; never every step that ended, nor none while it runs
         val done = c.steps.count { s -> (liveRows[s.id]?.kind ?: ended[s.id]) == "done" }

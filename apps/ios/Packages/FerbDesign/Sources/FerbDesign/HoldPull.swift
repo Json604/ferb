@@ -125,11 +125,21 @@ public final class HoldPullState {
 public struct HoldPullMark: View {
     let state: HoldPullState
     let text: String
+    let holding: String
+    let letGo: String
     let rest: CGFloat
     @Environment(\.skyInk) private var ink
     @Environment(\.accessibilityReduceMotion) private var reduce
 
-    public init(_ state: HoldPullState, text: String, rest: CGFloat) { self.state = state; self.text = text; self.rest = rest }
+    public init(_ state: HoldPullState, text: String, holding: String? = nil, letGo: String? = nil, rest: CGFloat) {
+        self.state = state; self.text = text; self.holding = holding ?? text; self.letGo = letGo ?? text; self.rest = rest
+    }
+
+    /// The words where the pull stands (the owner, 2026-12-05: "earlier -> hold -> leave"): `letGo` once full, `holding`
+    /// while the ring fills, else `pulling` (Android: HoldPull.words).
+    public static func words(full: Bool, filling: Bool, pulling: String, holding: String, letGo: String) -> String {
+        full ? letGo : filling ? holding : pulling
+    }
 
     public var body: some View {
         let f = min(1, state.shown / HoldPull.reach)
@@ -152,7 +162,7 @@ public struct HoldPullMark: View {
                             .foregroundStyle(state.full ? (ink.low == .white ? Color.black : Color.white) : ink.low)
                     }
                     .frame(width: HoldPull.mark, height: HoldPull.mark)
-                    Text(text).font(PhoneInk.label.font).foregroundStyle(ink.low).lineLimit(1).fixedSize()
+                    Text(Self.words(full: state.full, filling: state.armedAt != nil, pulling: text, holding: holding, letGo: letGo)).font(PhoneInk.label.font).foregroundStyle(ink.low).lineLimit(1).fixedSize()
                 }
                 .fixedSize()
                 .scaleEffect(reduce ? 1 : 0.6 + 0.4 * f, anchor: .bottom)

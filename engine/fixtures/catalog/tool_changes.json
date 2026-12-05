@@ -161,6 +161,13 @@
       "part": "input_schema",
       "old": "\"title\": \"Options\", \"type\": \"array\"}, \"retry_action\": {",
       "new": "\"title\": \"Options\", \"type\": \"array\"}, \"hint\": {\"default\": \"\", \"description\": \"Only for a question the owner answers by typing (no options): a few words on what a good answer covers, shown under the question\", \"title\": \"Hint\", \"type\": \"string\"}, \"retry_action\": {"
+    },
+    {
+      "decision": "HAND-736",
+      "tool": "mac.act",
+      "part": "description",
+      "old": "nothing is restored afterwards. type with",
+      "new": "nothing is restored afterwards. It stops the owner's work, so try the background routes first: a menu item (mac_menu, or key with mechanism ax), keys sent to the process (pid), a whole value (ax_value), files with mac_paste_files instead of a file window. type with"
     }
   ]
 }

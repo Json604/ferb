@@ -15,6 +15,7 @@ import android.content.pm.PackageManager
 import com.ferb.app.model.PhoneApi
 import com.ferb.app.model.Question
 import com.ferb.app.model.QuestionAlerts
+import com.ferb.app.model.NotWaiting
 import com.ferb.app.model.Questions
 import com.ferb.core.Outcome
 import com.ferb.mobile.Change
@@ -135,9 +136,11 @@ class Notifier(
      * once, and what was already finished when this process started is not news.
      */
     private suspend fun look() = gate.withLock {
-        val status = api.lastStatus()
         val view = if (session.locked.value) null else (api.transcript() as? Outcome.Ok)?.value
-        val inTranscript = view?.let { Questions.open(it.questions) }
+        // a question the Mac said no longer waits gets no notification and no "Answer" chip (kb PHN-108, NotWaiting)
+        val closed = NotWaiting.still(prefs.notWaiting, view?.questions, api.lastStatus()).also { if (view != null) prefs.notWaiting = it }.keys
+        val status = NotWaiting.strip(api.lastStatus(), closed)
+        val inTranscript = view?.let { v -> Questions.open(v.questions).filterNot { it.approvalId in closed } }
         val waiting = when {
             status != null -> Questions.waiting(inTranscript.orEmpty().filter { q -> status.questions.any { it.approvalId == q.approvalId } }, status)
             else -> inTranscript
@@ -145,7 +148,7 @@ class Notifier(
         val plan = alerts.decide(waiting, session.front.value, !session.locked.value, HashMap(posted), prefs.announced)
         // a running task in the shade, and on Android 16 the status-bar chip (re.phone.android, APP-1192)
         val shown = (api.activity(prefs.hideChecksOnLockScreen) as? Outcome.Ok)?.value
-        LiveUpdate.post(context, LiveUpdate.tasks(view, status, shown))
+        LiveUpdate.post(context, LiveUpdate.tasks(view, status, shown?.let { s -> s.copy(asks = s.asks.filterNot { it.approvalId in closed }) }))
         val announced = plan.announced.toMutableSet()
         for (p in plan.post) question(p.question, quietly = p.quiet)
         for (q in plan.update) question(q, quietly = true)

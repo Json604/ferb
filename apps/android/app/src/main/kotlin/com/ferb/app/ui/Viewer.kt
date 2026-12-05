@@ -25,8 +25,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -53,7 +53,15 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -64,6 +72,13 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -74,7 +89,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -152,38 +172,140 @@ private class RendererPages(private val fd: android.os.ParcelFileDescriptor, pri
 /** At most this much of a text file is read into the viewer. */
 private const val TEXT_MOST = 1 shl 20
 
-/** The viewer over the chat's area (the box this is called in): nothing while nothing is open. */
+// ---- where the viewer opens from (the owner, 2026-12-05: "i didnt wanted an abrupt open ... it shoudl be smooth expanded
+// transition with curved borders") ----------------------------------------------------------------------------------
+
+/**
+ * Where each thing he can open in the chat sits on the screen: the chat's viewer grows out of the one he tapped (a
+ * picture's tile, a file's chip, FERB's picture, a task's file) and shrinks back into it. A thing marks itself with
+ * [viewerOrigin] and its tap says [tap] before it opens; one that went (scrolled away) gets a short scale and fade.
+ */
+class ViewerOrigins {
+    internal val live = HashMap<Any, OriginNode>()
+    /** The thing he tapped last, till the viewer takes it. */
+    internal var tapped: Any? = null
+    /** His tap on the thing marked [key]: the viewer opens from it. */
+    fun tap(key: Any) { tapped = key }
+    /** Where the thing marked [key] is now, in the root's pixels, with its corners; null when it isn't laid out. */
+    internal fun at(key: Any?): Origin? = key?.let { live[it] }?.origin()
+}
+
+/** A thing's place in the root's pixels and its corner radius in pixels. */
+internal class Origin(val rect: Rect, val radius: Float)
+
+/** The chat's [ViewerOrigins] (Main provides one); null: the viewer opens with a scale and a fade. */
+val LocalViewerOrigins = staticCompositionLocalOf<ViewerOrigins?> { null }
+
+/** Marks this thing as [key] in [origins], with its corners [radius], so the viewer can grow out of it. */
+fun Modifier.viewerOrigin(origins: ViewerOrigins?, key: Any, radius: Dp): Modifier =
+    if (origins == null) this else this then OriginElement(origins, key, radius)
+
+private data class OriginElement(val origins: ViewerOrigins, val key: Any, val radius: Dp) : ModifierNodeElement<OriginNode>() {
+    override fun create() = OriginNode(origins, key, radius)
+    override fun update(node: OriginNode) {
+        if (node.origins.live[node.key] === node) node.origins.live.remove(node.key)
+        node.origins = origins; node.key = key; node.radius = radius
+        if (node.isAttached) origins.live[key] = node
+    }
+}
+
+internal class OriginNode(var origins: ViewerOrigins, var key: Any, var radius: Dp) : Modifier.Node(), GlobalPositionAwareModifierNode {
+    private var coords: LayoutCoordinates? = null
+    override fun onAttach() { origins.live[key] = this }
+    override fun onDetach() { if (origins.live[key] === this) origins.live.remove(key); coords = null }
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) { coords = coordinates; origins.live[key] = this }
+    fun origin(): Origin? {
+        val c = coords?.takeIf { it.isAttached && isAttached } ?: return null
+        return Origin(Rect(c.positionInRoot(), c.size.toSize()), with(requireDensity()) { radius.toPx() })
+    }
+}
+
+/** The box as drawn in one frame, in its area's pixels: where, its corners, its surface's and its content's opacity. */
+private class Drawn(val rect: Rect, val radius: Float, val surface: Float, val content: Float)
+
+/**
+ * The viewer over the chat's area (the box this is called in): nothing while nothing is open. It grows out of what he
+ * tapped into the rounded box (the panel's spring, about 0.3 s), its corners going from the tile's to the box's and
+ * what it shows fading in as it grows; it shrinks back into the tile when it closes. A swipe down carries it with the
+ * finger, smaller and rounder as it goes, and it springs back or closes. With the system's animations off it fades.
+ */
 @Composable
 internal fun BoxScope.ChatViewer(vm: FerbViewModel, host: Host) {
     val open by vm.viewer.collectAsState()
-    // the last thing shown stays drawn while the box fades out
+    // the last thing shown stays drawn while the box goes back
     val last = remember { arrayOfNulls<ViewerState>(1) }
     open?.let { last[0] = it }
     val reduced = rememberReducedMotion()
-    val appear = remember { Animatable(0f) }
+    val origins = LocalViewerOrigins.current
+    // how far the box has grown out of what he tapped: 0 the tile (or nothing), 1 the whole box
+    val grow = remember { Animatable(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
+    // what it opened from, and where that is now (the root's pixels); none: a scale and a fade
+    var fromKey by remember { mutableStateOf<Any?>(null) }
+    var from by remember { mutableStateOf<Origin?>(null) }
     LaunchedEffect(open) {
         if (open != null) {
-            if (appear.value == 0f) dragY = 0f
-            appear.animateTo(1f, if (reduced) tween(Motion.REDUCED_MS) else Motion.panel.spec())
-        } else appear.animateTo(0f, tween(Motion.EXIT_MS))
+            if (grow.value == 0f) {
+                dragY = 0f
+                fromKey = origins?.tapped
+                from = if (reduced) null else origins?.at(fromKey)
+            }
+            origins?.tapped = null
+            grow.animateTo(1f, if (reduced) tween(Motion.REDUCED_MS) else Motion.sheet.spec())
+        } else {
+            // back into the tile where it is now; a tile that went: a short scale and fade
+            from = if (reduced) null else origins?.at(fromKey)
+            grow.animateTo(0f, when {
+                reduced -> tween(Motion.REDUCED_MS)
+                from != null -> Motion.sheet.spec()
+                else -> tween(Motion.CLOSE_MS, easing = Motion.EaseOut)
+            })
+        }
     }
     val s = open ?: last[0] ?: return
-    if (open == null && appear.value == 0f) return
+    val shut by remember { derivedStateOf { grow.value == 0f } }
+    if (open == null && shut) return
     BackHandler(enabled = open != null) { vm.closeViewer() }
-    // the chat behind it dims, and a tap there closes it
-    Box(Modifier.matchParentSize().graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }
-        .background(Color.Black.copy(alpha = Motion.SCRIM_ALPHA))
-        .pointerInput(Unit) { detectTapGestures { vm.closeViewer() } }.testTag("viewer-scrim"))
-    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.matchParentSize().padding(8.dp)) {
-        val height = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+    // the box's area in the root, for the tile's place
+    val area = remember { arrayOf(Offset.Zero) }
+    BoxWithConstraints(Modifier.matchParentSize().onGloballyPositioned { area[0] = it.positionInRoot() }) {
+        val pad = with(density) { 8.dp.toPx() }
+        val width = (constraints.maxWidth - 2 * pad).coerceAtLeast(1f)
+        val height = (constraints.maxHeight - 2 * pad).coerceAtLeast(1f)
+        val card = with(density) { PhoneRadius.card.toPx() }
+        // the box now, in the area's pixels: grown from the tile, carried down and made smaller and rounder by his swipe
+        fun drawn(): Drawn {
+            val p = grow.value
+            val pull = (dragY / height).coerceIn(0f, 1f)
+            val k = 1f - 0.2f * pull
+            val whole = Rect(pad + width * (1 - k) / 2, pad + dragY, pad + width * (1 + k) / 2, pad + dragY + height * k)
+            val round = card * (1f + 0.6f * (pull * 4f).coerceAtMost(1f))
+            val o = from
+            if (o == null) {
+                val q = if (reduced) 1f else 0.94f + 0.06f * p
+                val c = whole.center
+                val r = Rect(c.x - whole.width * q / 2, c.y - whole.height * q / 2, c.x + whole.width * q / 2, c.y + whole.height * q / 2)
+                val a = p.coerceIn(0f, 1f)
+                return Drawn(r, round, a, 1f)
+            }
+            // a tile under the chat's edge (the message box's) opens from that edge
+            val t = o.rect.translate(-area[0])
+            val top = t.top.coerceIn(0f, constraints.maxHeight.toFloat())
+            val tile = Rect(t.left, top, t.right, t.bottom.coerceIn(top, constraints.maxHeight.toFloat()))
+            return Drawn(lerp(tile, whole, p), lerp(o.radius, round, p.coerceIn(0f, 1f)), (p / 0.3f).coerceIn(0f, 1f),
+                ((p - 0.3f) / 0.7f).coerceIn(0f, 1f))
+        }
+        // the chat behind it dims, and a tap there closes it
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = grow.value.coerceIn(0f, 1f) * (1f - 0.5f * (dragY / height).coerceIn(0f, 1f)) }
+            .background(Color.Black.copy(alpha = Motion.SCRIM_ALPHA))
+            .pointerInput(Unit) { detectTapGestures { vm.closeViewer() } }.testTag("viewer-scrim"))
+        val scope = rememberCoroutineScope()
         var zoomed by remember(s.what) { mutableStateOf(false) }
         // released past a quarter of its height, or flung down, it closes; else it springs back (the sheet's spring)
         val settle: (Float) -> Unit = { v ->
             if (dragY > height * Motion.DISMISS_FRACTION || v > with(density) { Motion.DISMISS_VELOCITY_DP.dp.toPx() }) vm.closeViewer()
-            else scope.launch { animate(dragY, 0f, animationSpec = Motion.sheet.spec()) { y, _ -> dragY = y } }
+            else scope.launch { animate(dragY, 0f, animationSpec = if (reduced) tween(Motion.REDUCED_MS) else Motion.sheet.spec()) { y, _ -> dragY = y } }
         }
         // a list inside (a PDF's pages, a long text) pulled down past its top moves the box
         val pulled = remember(height) {
@@ -209,27 +331,45 @@ internal fun BoxScope.ChatViewer(vm: FerbViewModel, host: Host) {
                 }
             }
         }
-        val shape = RoundedCornerShape(PhoneRadius.card)
-        Column(
-            Modifier.fillMaxSize()
-                .offset { IntOffset(0, dragY.roundToInt()) }
-                .graphicsLayer {
-                    val a = appear.value
-                    alpha = a.coerceIn(0f, 1f)
-                    val scale = if (reduced) 1f else 0.96f + 0.04f * a
-                    scaleX = scale; scaleY = scale
+        // its corners as drawn now, for its shadow
+        val shape = remember { object : Shape {
+            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+                Outline.Rounded(RoundRect(size.toRect(), CornerRadius(drawn().radius)))
+        } }
+        val ferb = com.ferb.design.LocalFerb.current
+        Box(
+            Modifier
+                // the box at its place for this frame; what it holds keeps the whole box's size (below)
+                .layout { m, c ->
+                    val d = drawn()
+                    val placed = m.measure(Constraints.fixed(d.rect.width.roundToInt().coerceAtLeast(1), d.rect.height.roundToInt().coerceAtLeast(1)))
+                    layout(c.maxWidth, c.maxHeight) { placed.place(d.rect.left.roundToInt(), d.rect.top.roundToInt()) }
                 }
+                .graphicsLayer { alpha = drawn().surface }
                 // FERB's surface for this sky: black, lifted one step over a dark sky so its curve never melts into the night
-                .panelShadow(shape).clip(shape).background(com.ferb.design.LocalFerb.current)
+                .panelShadow(shape)
+                .graphicsLayer { this.shape = RoundedCornerShape(drawn().radius); clip = true }
+                .background(ferb)
                 // drawn over the scrim, the box takes its own touches: a tap inside never reaches the scrim
                 .draggable(rememberDraggableState { d -> dragY = (dragY + d).coerceAtLeast(0f) }, Orientation.Vertical,
                     enabled = !zoomed, onDragStopped = { v -> settle(v) })
                 .nestedScroll(pulled)
                 .testTag("chat-viewer"),
         ) {
-            ViewerHead(vm, s, onClose = { vm.closeViewer() })
-            Box(Modifier.fillMaxWidth().weight(1f).padding(start = 8.dp, end = 8.dp, bottom = 8.dp).clip(RoundedCornerShape(PhoneRadius.inner))) {
-                ViewerBody(vm, host, s, onZoomed = { zoomed = it })
+            // what it shows, laid out once at the whole box's size: scaled to the box's width as it grows, fading in
+            Column(
+                Modifier.requiredSize(with(density) { width.toDp() }, with(density) { height.toDp() })
+                    .graphicsLayer {
+                        val d = drawn()
+                        val k = d.rect.width / width
+                        scaleX = k; scaleY = k
+                        alpha = d.content
+                    },
+            ) {
+                ViewerHead(vm, s, onClose = { vm.closeViewer() })
+                Box(Modifier.fillMaxWidth().weight(1f).padding(start = 8.dp, end = 8.dp, bottom = 8.dp).clip(RoundedCornerShape(PhoneRadius.inner))) {
+                    ViewerBody(vm, host, s, onZoomed = { zoomed = it })
+                }
             }
         }
     }

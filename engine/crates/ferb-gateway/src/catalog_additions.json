@@ -2498,6 +2498,77 @@
     "origin": "ferb",
     "file_paths": "<method>"
    }
+  },
+  {
+   "decision": "HAND-736",
+   "after": "mac.reveal",
+   "name": "mac.paste_files",
+   "description": "Hand an app files without its file window (an Open or attach dialog), in the background: FERB puts the files on the clipboard, the app pastes them (its Paste menu item through Accessibility, else ⌘V sent to the app), and the clipboard gets back what it held before. Paste where the app takes files: a chat's message box, a mail's body, a document. Take a new snapshot to see what the app made of them (an attachment, a preview); pasting sends nothing, so a Send is your next act. paths are absolute, ~/… or relative to FERB's workspace.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "app": {
+      "description": "Exact unique app name, bundle id, or pid:<process id> from mac.apps",
+      "title": "App",
+      "type": "string"
+     },
+     "paths": {
+      "description": "the files to paste: absolute, ~/… or relative to FERB's workspace",
+      "items": {
+       "minLength": 1,
+       "type": "string"
+      },
+      "minItems": 1,
+      "title": "Paths",
+      "type": "array"
+     },
+     "effect": {
+      "type": "string",
+      "enum": [
+       "navigate",
+       "edit",
+       "send",
+       "pay",
+       "destroy",
+       "account_security"
+      ],
+      "description": "The kind of change this action makes, declared truthfully: the kinds are under Effects in your instructions."
+     },
+     "why": {
+      "type": "string",
+      "description": "Optional short explanation of what this action does toward the owner's request."
+     }
+    },
+    "required": [
+     "app",
+     "paths"
+    ],
+    "title": "Input",
+    "type": "object"
+   },
+   "added_by_gateway": [
+    "effect",
+    "why"
+   ],
+   "acts": true,
+   "scopes": [
+    "mac:act"
+   ],
+   "identities": [
+    "ferb",
+    "owner"
+   ],
+   "facts": {
+    "risk": 2,
+    "reversible": false,
+    "on_screen": true,
+    "describe_in_thread": true,
+    "target_args": [
+     "app"
+    ],
+    "locks": "<method>",
+    "file_paths": "<method>"
+   }
   }
  ]
 }

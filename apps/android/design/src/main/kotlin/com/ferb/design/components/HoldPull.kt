@@ -103,6 +103,10 @@ object HoldPull {
      */
     fun markFoot(firstRow: Float, shown: Float, gap: Float): Float = firstRow + shown - gap
 
+    /** The mark's words where the pull stands: [letGo] once full, [holding] while the ring fills, else [pulling]. */
+    fun words(full: Boolean, filling: Boolean, pulling: String, holding: String, letGo: String): String =
+        if (full) letGo else if (filling) holding else pulling
+
     /** The ring drawn for a hold [progress]: under Reduce Motion it fills in quarters, never sweeping. */
     fun drawn(progress: Float, reduced: Boolean): Float = if (reduced) floor(progress * 4f) / 4f else progress
 }
@@ -280,7 +284,8 @@ fun Modifier.holdPullContent(state: HoldPullState): Modifier = this.drawWithCont
  * solid. Hidden from screen readers: they have the way as a row of its own.
  */
 @Composable
-fun BoxScope.HoldPullMark(state: HoldPullState, text: String, firstRow: () -> Float, gap: Dp = 10.dp, modifier: Modifier = Modifier) {
+fun BoxScope.HoldPullMark(state: HoldPullState, text: String, firstRow: () -> Float, gap: Dp = 10.dp, modifier: Modifier = Modifier,
+                          holding: String = text, letGo: String = text) {
     val ink = LocalSkyInk.current
     val reduced = rememberReducedMotion()
     val full = state.full
@@ -322,7 +327,9 @@ fun BoxScope.HoldPullMark(state: HoldPullState, text: String, firstRow: () -> Fl
         ) {
             FerbIcon(FerbIcons.arrowUp, 15f, if (full) (if (ink.low == Color.White) Color.Black else Color.White) else ink.low)
         }
-        PhoneText(text, 14f, FerbType.Medium, ink.low, maxLines = 1)
+        // its words follow where the pull stands (the owner, 2026-12-05: "earlier -> hold -> leave"): what is there,
+        // then to keep holding while the ring fills, then to let go once it is full
+        PhoneText(HoldPull.words(state.full, state.progress > 0f, text, holding, letGo), 14f, FerbType.Medium, ink.low, maxLines = 1)
     }
 }
 

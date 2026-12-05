@@ -414,12 +414,10 @@ struct ChatBodyView: View {
 
     private var attachedContext: some View {
         VStack(spacing: 0) {
-            // the thing he clicked, open above the row to look at before sending (re.given.open)
+            // a long paste he clicked, open above the row to read and edit before sending (re.given.open, APP-1143); a
+            // file opens in the viewer's box over the chat and a link in the browser, as once sent
             if let shown = model.shownHeldPaste {
-                if model.heldLinks.contains(shown.id) { LinkLookView(paste: shown, model: model) }
-                else { ShownPasteView(paste: shown, model: model) }
-            } else if let file = model.shownFile {
-                FileLookView(url: file, model: model)
+                ShownPasteView(paste: shown, model: model)
             }
             // what he gave, as the things they are: one row of 52-point things (re.given, re.given.many)
             ComposerThingRow(model: model)

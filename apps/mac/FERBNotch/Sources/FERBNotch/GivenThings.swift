@@ -319,34 +319,22 @@ struct GivenFileTile: View {
     private var fill: Color { onBlue ? .white.opacity(0.16) : Tone.fill2 }
     private var dim: Color { onBlue ? .white.opacity(0.75) : Tone.textFaint }
     private var ink: Color { onBlue ? .white : Tone.text }
-    /// In the composer a picture or a document opens above the row (re.given.open); anything else, and anything
-    /// already sent, opens in FERB's viewer (a folder in Finder).
-    private var opensInPlace: Bool {
-        guard onRemove != nil, !gone else { return false }
-        switch kind {
-        case .picture, .document: return true
-        case .video, .folder: return false
-        }
-    }
-    private var selected: Bool { onRemove != nil && model.shownFile == url }
     /// In the composer every name card is one width (ComposerThingRow.nameCard); a picture keeps its square and a video
     /// its frame. Once sent, each keeps the lab's own size.
     private var nameWidth: CGFloat? {
         guard onRemove != nil else { return nil }
         return gone || !kind.isPicture ? ComposerThingRow.nameCard : nil
     }
-    func open() {
-        if opensInPlace { model.toggleShownFile(url) } else { card.open(url, with: model, in: viewerSpot) }
-    }
+    /// In the composer and once sent alike, a click opens it in FERB's viewer, the box growing out of this card (owner,
+    /// 2026-12-05: "gotta fix this in app preview"); a folder shows in Finder.
+    func open() { card.open(url, with: model, in: viewerSpot) }
 
     var body: some View {
         Button(action: open) { face }
             .buttonStyle(.plain)
             .help(url.lastPathComponent)
-            .accessibilityLabel(opensInPlace ? "Look at \(url.lastPathComponent)" : "Open \(url.lastPathComponent)")
+            .accessibilityLabel("Open \(url.lastPathComponent)")
             .modifier(FileCardMenu(url: url, model: model, card: card))
-            .overlay { if selected { Radius.shape(Radius.inner).fill(Tone.text.opacity(0.12)).allowsHitTesting(false) } }
-            .animation(Motion.quick, value: selected)
             .overlay(alignment: .topTrailing) {
                 if let onRemove, hovered { RemoveDisc(name: url.lastPathComponent, action: onRemove).transition(.opacity) }
             }
@@ -948,32 +936,31 @@ struct LinkFace: View {
     }
 }
 
-/// A link waiting in the composer: its face on the composer's light; a click opens the page above the row (re.given.open
-/// "A link"), the ✕ on hover takes it away.
+/// A link waiting in the composer: its face on the composer's light; a click opens the page in the browser, as the
+/// link does once sent (SentGivenTile; APP-589's safe links only); the ✕ on hover takes it away.
 struct HeldLinkTile: View {
     let paste: HeldPaste
     @ObservedObject var model: NotchModel
     @State private var hovered = false
 
+    func open() { if let url = GivenLink.address(paste.text) { model.openURL(url) } }
+
     var body: some View {
-        Button { model.toggleShownPaste(paste.id) } label: {
+        Button(action: open) {
             LinkFace(url: paste.text, width: ComposerThingRow.nameCard)
                 .frame(height: 52)
                 .background(Tone.fill2, in: Radius.shape(Radius.inner))
-                .overlay {
-                    if model.shownPaste == paste.id { Radius.shape(Radius.inner).fill(Tone.text.opacity(0.12)) }
-                }
                 .clipShape(Radius.shape(Radius.inner))
                 .contentShape(Radius.shape(Radius.inner))
         }
         .buttonStyle(.plain)
         .help(paste.text)
+        .pointingHand("link")
         .overlay(alignment: .topTrailing) {
             if hovered { RemoveDisc(name: "the link") { model.removeHeldPaste(paste.id) }.transition(.opacity) }
         }
         .onHover { hovered = $0 }
         .animation(Motion.hover, value: hovered)
-        .animation(Motion.quick, value: model.shownPaste == paste.id)
     }
 }
 
@@ -1048,127 +1035,6 @@ struct LookHead: View {
             Spacer(minLength: Space.s)
             Button("Done", action: done).buttonStyle(.ferb(.quiet, compact: true))
         }
-    }
-}
-
-/// A link's page above the row: the page's own picture, its icon and name, a summary, from FERB's reading of it.
-struct LinkLookView: View {
-    let paste: HeldPaste
-    @ObservedObject var model: NotchModel
-    @ObservedObject private var pages = GivenLinkPages.shared
-
-    var body: some View {
-        let page = pages.page(paste.text)
-        VStack(alignment: .leading, spacing: Space.s) {
-            LookHead(title: page.title ?? page.site, detail: page.site) { model.closeShownPaste() }
-            VStack(alignment: .leading, spacing: 0) {
-                if page.phase != .unread {
-                    Group {
-                        if let picture = page.picture {
-                            Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill)
-                        } else {
-                            Rectangle().fill(Tone.fill2)
-                        }
-                    }
-                    .frame(height: 132).frame(maxWidth: .infinity).clipped()
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Favicon(page.site, size: 14)
-                        Text(page.title ?? page.site).ink(.strong).lineLimit(1)
-                    }
-                    // a link FERB didn't open (GATE-645): the whole address, to read and copy
-                    Text(page.summary ?? (page.phase == .unread ? paste.text : " ")).ink(.note, .dim)
-                        .lineLimit(page.phase == .unread ? 3 : 2).fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                }
-                .padding(Space.m)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .background(.black.opacity(0.28))
-            .clipShape(Radius.shape(Radius.inner))
-        }
-        .padding(.top, 6)
-        .padding(.horizontal, Space.s)
-        .frame(height: NotchModel.linkLookHeight, alignment: .top)
-    }
-}
-
-/// A picture large, or a document's first pages, above the row.
-struct FileLookView: View {
-    let url: URL
-    @ObservedObject var model: NotchModel
-    @State private var pixels: String?
-    @ObservedObject private var facts = GivenFileFacts.shared
-
-    private var size: String? { GivenFileFacts.size(url) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            if GivenFileKind(url) == .picture {
-                LookHead(title: url.lastPathComponent, detail: [pixels, size].compactMap { $0 }.joined(separator: " · ")) {
-                    model.closeShownPaste()
-                }
-                FileThumbnail(path: url.path, size: CGSize(width: 520, height: 230))
-                    .frame(height: 230).frame(maxWidth: .infinity)
-                    .clipShape(Radius.shape(Radius.inner))
-            } else {
-                LookHead(title: url.lastPathComponent, detail: documentDetail) { model.closeShownPaste() }
-                HStack(spacing: Space.m) {
-                    PageThumbnail(url: url, page: 0).frame(width: 150, height: 200)
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
-                    if pageCount > 1 {
-                        PageThumbnail(url: url, page: 1).frame(width: 150, height: 200)
-                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                            .opacity(0.55)
-                    }
-                }
-                .padding(.vertical, Space.m)
-                .frame(maxWidth: .infinity)
-                .background(.black.opacity(0.28), in: Radius.shape(Radius.inner))
-            }
-        }
-        .padding(.top, 6)
-        .padding(.horizontal, Space.s)
-        .frame(height: GivenFileKind(url) == .picture ? NotchModel.pictureLookHeight : NotchModel.documentLookHeight,
-               alignment: .top)
-        .task(id: url) {
-            if let rep = NSImageRep(contentsOf: url), rep.pixelsWide > 0 { pixels = "\(rep.pixelsWide) × \(rep.pixelsHigh)" }
-        }
-    }
-
-    private var pageCount: Int { url.pathExtension.lowercased() == "pdf" ? (PDFDocument(url: url)?.pageCount ?? 1) : 1 }
-
-    /// "Page 1 of 12 · 2.1 MB".
-    private var documentDetail: String {
-        let pages = pageCount
-        return [pages > 1 ? "Page 1 of \(pages)" : nil, size].compactMap { $0 }.joined(separator: " · ")
-    }
-}
-
-/// One page of a document as a picture: a PDF's page drawn by PDFKit, anything else Quick Look's thumbnail of it.
-private struct PageThumbnail: View {
-    let url: URL
-    let page: Int
-    @State private var image: NSImage?
-
-    var body: some View {
-        Group {
-            if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fill) }
-            else { Rectangle().fill(.white.opacity(0.9)) }
-        }
-        .task(id: "\(url.path)#\(page)") {
-            if url.pathExtension.lowercased() == "pdf", let doc = PDFDocument(url: url), let at = doc.page(at: page) {
-                image = at.thumbnail(of: CGSize(width: 300, height: 400), for: .mediaBox)
-                return
-            }
-            guard page == 0 else { return }
-            let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 300, height: 400), scale: 2,
-                                                       representationTypes: .thumbnail)
-            image = (try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request))?.nsImage
-        }
-        .accessibilityHidden(true)
     }
 }
 

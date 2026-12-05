@@ -139,16 +139,19 @@ pub trait CallHooks: Send + Sync {
         _observed: Option<&Map<String, Value>>,
     ) {
     }
-    /// L33: FERB's cursor at the element the action is about to touch (`root`: the task's tree, or the task).
+    /// L33: FERB's cursor at the element the action is about to touch (`root`: the task's tree, or the task); true
+    /// when a point was published, so the call's end says that act is done ([`CallHooks::point_done`]).
     fn point<'a>(
         &'a self,
         _tool: &'a dyn Tool,
         _args: &'a Args,
         _grant: &'a RunGrant,
         _root: &'a str,
-    ) -> BoxFuture<'a, ()> {
-        Box::pin(async {})
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async { false })
     }
+    /// The act a published point announced has ended (its call returned): FERB's cursor rests where it acted.
+    fn point_done(&self, _grant: &RunGrant, _root: &str) {}
     fn screen_before<'a>(
         &'a self,
         _grant: &'a RunGrant,

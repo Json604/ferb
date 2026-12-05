@@ -20,7 +20,7 @@ public struct Request: Equatable, Sendable {
     public let status: String
     /// The live state while it runs (working, needs_you, paused, sleeping); nil once it ended.
     public let live: String?
-    /// FERB's first reply says only the plan (no asks answered at once, no receipts): the slip's head stands for it.
+    /// FERB's first reply says only the plan (no asks answered at once, no receipts); the slip shows it all the same.
     public let planOnly: Bool
     /// The sites FERB reached while it works, each once in order (e3 §9e, `LiveView.sites`): the slip's foot while it
     /// runs; empty once it ended (the answer's own sites then).
@@ -54,6 +54,11 @@ public struct SlipRow: Equatable {
     public let foot: [ChatRow]
     /// FERB is working out its reply and says nothing yet: the dots, inside the slip.
     public let typing: Bool
+    /// FERB's first reply (its acknowledgement, with what it answered at once), at the slip's top for the request's whole
+    /// life (the owner, 2026-12-05: "where did the ack res go??? it just vanished right after this plan came - IT
+    /// SHOULDNT"); nil while it has said nothing. Held in a list: a slip is itself a chat row.
+    public var leads: [ChatRow] = []
+    public var lead: ChatRow? { leads.first }
 }
 
 public enum Requests {
@@ -130,6 +135,7 @@ public enum Requests {
         var typing = false
         var foot: [ChatRow] = []
         var outcome: [ChatRow] = []
+        var lead: ChatRow?
         for x in rows {
             switch x {
             case .task(let t) where task == nil:
@@ -140,8 +146,8 @@ public enum Requests {
                 if line == nil { line = text }
             case .small:
                 foot.append(x)
-            case .rich(let key, _, _, _, _) where key == "\(req.entry):first" && req.planOnly:
-                break
+            case .rich(let key, _, _, _, _) where key == "\(req.entry):first" && lead == nil:
+                lead = x
             default:
                 outcome.append(x)
             }
@@ -151,7 +157,7 @@ public enum Requests {
         let total = task?.total ?? 0
         let state = stateOf(req, line: line, card: card, done: done, total: total)
         return .slip(key: "\(req.entry):slip", slip: SlipRow(request: req, state: state, task: card, anyTask: task, done: done, total: total,
-                                                             outcome: outcome, foot: foot, typing: typing && line == nil))
+                                                             outcome: outcome, foot: foot, typing: typing && line == nil, leads: lead.map { [$0] } ?? []))
     }
 
     /// Where the request stands, from its live state and its turn's status.

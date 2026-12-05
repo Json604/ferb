@@ -43,7 +43,9 @@ class LiveWatch(
     @Volatile private var live: Live? = null
     @Volatile private var generation = 0
 
-    fun start(taskId: String) = begin(taskId) { sink -> api.watchLive(taskId, sink) }
+    fun start(taskId: String, worker: String? = null) =
+        // a step's own picture (a card row's short view, kb PHN-726) comes at the row's pace
+        begin(taskId) { sink -> if (worker != null) api.watchStepThumbnail(taskId, worker, Thumbnails.EVERY_MS, sink) else api.watchLive(taskId, sink) }
 
     private fun begin(id: String, ask: suspend (PreviewSink) -> Outcome<Live>) {
         stop(keepView = true)

@@ -170,6 +170,8 @@ pub struct Point {
     pub kind: String,
     pub rect: [f64; 4],
     pub display: i64,
+    /// The element's own place wasn't known: `rect` is the on-screen window the act goes to.
+    pub whole_window: bool,
 }
 
 /// Why a picture couldn't be taken (`NoTarget`: no window yet; `Withheld`: its secret fields couldn't be painted

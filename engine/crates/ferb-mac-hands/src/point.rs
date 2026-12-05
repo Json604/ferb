@@ -19,9 +19,24 @@ pub struct Point {
     pub kind: &'static str,
     pub rect: Rect,
     pub display: u32,
+    /// The element's own place wasn't known: `rect` is the on-screen window the act goes to.
+    pub whole_window: bool,
 }
 
 impl Point {
+    /// The act's window, when the element's own place can't be known (a key to the app, an element without a frame):
+    /// FERB's cursor goes to the window's centre rather than vanishing.
+    pub fn window(
+        kind: &'static str,
+        rect: Rect,
+        display: u32,
+    ) -> std::result::Result<Point, String> {
+        Point::new(kind, rect, display).map(|p| Point {
+            whole_window: true,
+            ..p
+        })
+    }
+
     /// point.py:30's checks: a known kind, four finite numbers, a positive width and height.
     pub fn new(kind: &'static str, rect: Rect, display: u32) -> std::result::Result<Point, String> {
         if !["click", "type", "scroll", "press", "drag"].contains(&kind) {
@@ -40,6 +55,7 @@ impl Point {
             kind,
             rect,
             display,
+            whole_window: false,
         })
     }
 

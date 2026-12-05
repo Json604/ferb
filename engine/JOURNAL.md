@@ -21275,3 +21275,81 @@ ferb-context and ferb-worker suites pass; ferbd fixed_part, front_door_replay an
 stop_by_chat engine order failed once under load, as journal 233 records, and passed alone).
 
 **Unverified.** No real model was asked about a mark. The summary fold may still reword one.
+
+## 2026-12-05 · 395 · FERB's pointer for every act on the Mac, and the act's end (APP-588; owner's word 2026-12-05)
+
+**Why.** The owner (2026-12-05): FERB's pointer should be there the whole time it acts, "even when pressing dom/ax tree
+whatever", moving to each thing it acts on and resting in place, never showing on some clicks and vanishing. Two causes,
+read in the code: FERB.app dropped a pointer 1.5 s after its last point (CursorOverlay.swift `idleSeconds`), shorter
+than a model's turn between two acts; and the Mac hands gave a point only for an element whose own frame was known and
+shown (tools.rs `point`): a key, a menu item, a pointer action by screenshot or an element without a frame gave none.
+
+- **A window when the element's place isn't known.** ferb-mac-hands `MacTools::point`: mac.act and mac.secret still
+  point at the element when its frame is shown in front; otherwise (a key, which goes to the app; an element with no
+  frame or covered) at the window the act goes to (the element's window, the named one, the focused element's, or the
+  app's only window), and only when that window is the front normal window at its centre (`window_on_screen` with its
+  frame), so the pointer never sits over another app's window. mac.pointer gains the point mac.click has (drag and
+  scroll kinds), both falling back to the app's window; mac.menu with a path points at the window. A key's kind is
+  `press` (was `click`, unreachable before: a key never acted on its element). `Point::window` marks these
+  (`whole_window`), and the gateway's `cursor.point` then adds `"at": "window"`; an element's point keeps exactly
+  Python's fields, so gateway/hooks.json is unchanged. A browser act whose element can't be placed still says nothing,
+  as Python's did (browser/tools_more.json records that); its pointer rests where it last was.
+- **The act's end.** `CallHooks::point` returns whether it published; after the call (its screen sample taken) the
+  gateway calls `point_done`, which publishes `cursor.point` with `{"task_id", "worker_id", "phase": "done"}` and no
+  rect (a client reading points only passes it by). A call with no point says nothing after either. It is in the
+  gateway's one call path, so every runtime gets it. The event stays telemetry (droppable): the app's rest time covers
+  a lost one. Phones don't read it (ferb-mobile live.rs reads only task.site from event frames).
+- **FERB.app** (apps/mac): one pointer per task, gliding along a slight arc on a critically damped spring, resting and
+  breathing where it acted, fading 20 s after the task's last act or its end (owner's word: there the whole time; 4 s
+  was considered and is shorter than a model's turn), at once on the task's result or pause.
+
+**Tests.** ferb-mac-hands element_actions `an_ax_press_points_at_its_element_and_a_key_at_its_window`; ferb-gateway
+hooks `the_cursor_hears_each_act_and_its_end` (invented case, not Python's), and the Python fixture still passes.
+
+**Unverified.** Live: a real app's key, menu and pointer acts, whether `window_on_screen` with the AX frame as `like`
+matches the window server's bounds on every app (within 2 points); the timing between the point, the act and its done
+on a real Mac.
+
+## 2026-12-05 · 396 · FERB hands an app files without its file window, and tries every background route before the screen (HAND-736)
+
+**Why.** A live task (send a file in WhatsApp) stopped to ask "Let FERB use your screen in WhatsApp for this task?".
+Its trace: WhatsApp's Open panel is drawn by another process, so its controls aren't in WhatsApp's tree; mac.act key
+cmd+shift+g with mechanism ax pressed WhatsApp's own (disabled) File > New Group Call, the pid key had no visible
+effect, a press on the panel's cell was refused, and the worker asked for the screen. FERB had no background way to
+hand an app a file, and nothing told the worker to try the other routes first. The owner (2026-12-05): "lets build in
+general for ferb to use any shortcut or easy method it has, I DONT WANNA STOP IT". The foreground question is unchanged.
+
+- **mac.paste_files** (ferb-mac-hands paste.rs; a Rust addition after mac.reveal in catalog_additions.json and
+  tool_lines.json): `app` and `paths` (one or more). Each path is found as the file tools find it (~, the workspace,
+  links followed, it must exist) and the real file goes through ctx.path_closed as a read; file_paths declares each as
+  read, so the gateway's protection rules ask or refuse as for any read (FERB's own data never). Refused before the
+  clipboard is touched: a browser (its pages take browser_act upload), Finder (a paste there copies files: fs_copy), a
+  clipboard macOS would ask about (SENSE-404: only allow or unrestricted). Then, holding one in-process borrow of the
+  clipboard (not a gateway lock: the gateway's lock kinds are Python's), it saves every item's every type, puts the
+  file URLs on the clipboard, delivers the paste and, after 1 s, puts back what it held. Delivery: the app's menu item
+  with ⌘V pressed through Accessibility (a disabled one: nothing is sent); with no such item, ⌘V posted to the app's
+  process, unless the app's record says it comes to the front on FERB's keys (HAND-549, HAND-554). The Restore guard
+  puts the clipboard back on success, on failure, on an unknown outcome and when the call is dropped; it leaves alone
+  a clipboard someone else changed meanwhile, and a private item (a password manager's, concealed type) is never
+  read, so it is emptied, as the result says. FERB's two writes are marked (ferb-sense mark_clipboard_write) so
+  perception never takes them for the owner's copy. Pasting sends nothing; Send stays its own act under today's rules.
+  The native clipboard is NativeFileBoard (native/pasteboard.rs); ferbd gives it only with the Mac's own parts, else
+  the tool refuses ("this FERB was started without the Mac's own parts: it can't paste files").
+- **Background routes first.** worker.md gains one bullet after "Work in the background": try the app's menu items,
+  pid keys, ax_value, mac_paste_files and mac_open with a file before asking for the screen, and say what was tried
+  (prompt_changes.json, HAND-736). mac.act's description gains one sentence (tool_changes.json, HAND-736). A failed or
+  no-effect mac.act result's `next` names the routes. HAND-733's background_route now also answers a foreground mac.act
+  on a running app with no menu item for the key: once, `background_first` (not performed, owner not asked) listing
+  the routes; the same request again goes to the question as before. Before, that case went straight to the question.
+- **Size.** The worker's fixed part 78,794 → 79,894 (ceiling 82,700).
+
+**Tests.** ferb-mac-hands element_actions: the menu route restores every type and marks both writes, the front app
+unchanged; an unanswered press (NoAnswer), a disabled Paste and a refused write each restore; a copy made meanwhile is
+left and a private one emptied; a closed file, a missing file, an unreadable clipboard and a browser are refused with
+the clipboard untouched; the pid route and the comes-forward skip; a dropped guard restores; HAND-733's test takes the
+background_first fact once. ferb-gateway catalog: the addition, its schema and place, the mac.act change. ferbd
+every_tool_through_the_program: registered, refuses without the Mac's parts, declares each file read; fixed_part.
+
+**Unverified.** The native clipboard (NativeFileBoard) and a real paste never ran: whether WhatsApp, Mail or another
+app takes file URLs from Edit > Paste, and whether 1 s is enough before the put-back, need a live check. URL schemes
+are not offered (the shell sandbox denies lsopen; mac.open opens http(s) only). HAND-736 is not yet in kb/.

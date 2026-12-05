@@ -224,7 +224,9 @@ fn the_rust_additions_are_listed_as_written() {
             // decision: HAND-733: delete for good, after fs.trash
             ("HAND-733", "fs.delete"),
             // decision: ORCH-821: one image for the owner's eyes, after owner.ask
-            ("ORCH-821", "owner.show_image")
+            ("ORCH-821", "owner.show_image"),
+            // decision: HAND-736: files handed to an app by a paste, after mac.reveal
+            ("HAND-736", "mac.paste_files")
         ]
     );
     for a in a {
@@ -376,6 +378,7 @@ fn descriptions_that_read_live_facts_are_composed_as_python_does() {
 // decision: ORCH-753
 // decision: HAND-734
 // decision: GATE-642
+// decision: HAND-736
 #[test]
 fn the_deliberate_changes_are_the_only_ones() {
     let raw = catalog::catalog().raw();
@@ -408,6 +411,7 @@ fn the_deliberate_changes_are_the_only_ones() {
             ("HAND-734", "mac.apps", "description"),
             ("HAND-734", "mac.apps", "input_schema"),
             ("GATE-642", "owner.ask", "input_schema"),
+            ("HAND-736", "mac.act", "description"),
         ]
     );
     for c in c.iter().filter(|c| c.part != "validation") {
@@ -762,6 +766,39 @@ fn the_small_mac_tools_check_their_arguments() {
         r.get("mac.reveal").unwrap().facts().on_screen,
         "Finder comes forward"
     );
+}
+
+/// HAND-736: mac.paste_files takes an app and one or more files and nothing else; it acts (offered `effect`) in
+/// mac:act right after mac.reveal, declares the files it reads, and may change the screen (the sampler watches it).
+// decision: HAND-736
+#[test]
+fn paste_files_checks_its_arguments() {
+    use ferb_gateway::pydantic::Model;
+    use serde_json::json;
+    let c = catalog::catalog();
+    let e = c.entry("mac.paste_files").unwrap();
+    let check = |args: Value| Model::of(&e.schema).validate(&args);
+    assert!(check(json!({"app": "WhatsApp", "paths": ["~/Downloads/a.rtf", "b.pdf"]})).is_ok());
+    for bad in [
+        json!({}),
+        json!({"app": "WhatsApp"}),
+        json!({"app": "WhatsApp", "paths": []}),
+        json!({"app": "WhatsApp", "paths": [""]}),
+        json!({"app": "WhatsApp", "paths": "a.rtf"}),
+        json!({"app": "WhatsApp", "paths": ["a.rtf"], "send": true}),
+    ] {
+        assert!(check(bad.clone()).is_err(), "{bad}");
+    }
+    let names: Vec<&str> = c.entries.iter().map(|e| e.name.as_str()).collect();
+    let at = names.iter().position(|n| *n == "mac.reveal").unwrap();
+    assert_eq!(names[at + 1], "mac.paste_files");
+    let r = registry();
+    let t = r.get("mac.paste_files").unwrap();
+    assert!(ferb_gateway::listing::acts(t.as_ref()));
+    assert!(t.facts().on_screen && !t.facts().observation);
+    assert_eq!(t.scopes(), BTreeSet::from(["mac:act".to_string()]));
+    assert_eq!(e.facts["file_paths"], "<method>");
+    assert!(!c.line("mac.paste_files").is_empty());
 }
 
 /// HAND-733: fs.delete takes one or more exact items and nothing else; it acts (offered `effect`) in fs:write, after

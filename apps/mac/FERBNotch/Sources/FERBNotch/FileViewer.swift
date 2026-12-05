@@ -4,6 +4,7 @@ import AVKit
 import FerbKit
 import NotchCore
 import PDFKit
+import QuickLookThumbnailing
 import QuickLookUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -18,7 +19,9 @@ import UniformTypeIdentifiers
 // text selects and copies; text and code select and scroll, code in a monospaced face; anything else is Quick Look's
 // own preview. Every box has the file's name, Open in <its app>, Show in Finder, Share and × (Esc, or a click beside
 // it). It opens only on his click and takes no focus (rule 10). Its head is the redesign lab's look at a thing before
-// sending (re.given.open, `LookHead`: the name, what it is, the way back), which the lab also draws in place.
+// sending (re.given.open, `LookHead`: the name, what it is, the way back). A file still waiting in the composer opens
+// here too, as a sent one does (owner, 2026-12-05: "gotta fix this in app preview"), and the box grows out of the card
+// that was clicked and shrinks back into it (FileViewerSpot).
 
 /// What a file is, for the view it opens in.
 enum FileViewKind: Equatable {
@@ -123,6 +126,7 @@ final class FileViewerContent: ObservableObject {
             zoomPercent = zoomer.zoomPercent
         }
         detail = describe()
+        makePoster()
         if let pdf = view as? ZoomingPDFView {
             observers.append(NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: pdf, queue: .main) {
                 [weak self] _ in MainActor.assumeIsolated { self?.detail = self?.describe() ?? "" }
@@ -154,6 +158,76 @@ final class FileViewerContent: ObservableObject {
 
     /// The chat it is in folded away: a playing video or sound stops where it is.
     func pause() { player?.pause() }
+
+    // MARK: Its picture while the box grows and shrinks (FileViewerGhost)
+
+    enum PosterPlace { case fitsOwnSize, fits, page }
+    /// A picture of the file, as its view will open it: the picture itself, a document's first page, a video's first
+    /// frame, Quick Look's thumbnail. All but the picture come a moment later; until then a video's and Quick Look's
+    /// show its icon.
+    @Published private(set) var poster: NSImage?
+    private(set) var posterPlace = PosterPlace.fits
+    /// Text has no picture to wait for: its box grows dark and its words show when it lands.
+    var showsIconUntilPoster: Bool {
+        switch kind {
+        case .text, .richText, .picture, .pdf: return false
+        case .video, .audio, .other: return true
+        }
+    }
+
+    /// What the file's view shows behind the file, so the growing box is already that colour.
+    var bodyColor: Color {
+        switch view {
+        case is PictureScrollView, is AVPlayerView: return .black
+        case is ZoomingPDFView: return Color(white: 0.06)
+        case let text as TextScrollView: return text.isRich ? .white : Color(white: 0.04)
+        default: return .clear
+        }
+    }
+
+    private func makePoster() {
+        switch view {
+        case let picture as PictureScrollView:
+            poster = picture.image
+            posterPlace = .fitsOwnSize
+        case is ZoomingPDFView:
+            // its first page, made off the main thread so the box starts growing at once
+            posterPlace = .page
+            thumbnail(CGSize(width: 900, height: 1200))
+        case is AVPlayerView where kind == .video:
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 1400, height: 1400)
+            Task { [weak self] in
+                guard let frame = try? await generator.image(at: .zero).image else { return }
+                self?.poster = NSImage(cgImage: frame, size: .zero)
+            }
+        case is QuickLookView:
+            thumbnail(CGSize(width: 600, height: 600))
+        default:
+            break
+        }
+    }
+
+    private func thumbnail(_ size: CGSize) {
+        let request = QLThumbnailGenerator.Request(fileAt: url, size: size, scale: NSScreen.main?.backingScaleFactor ?? 2,
+                                                   representationTypes: .thumbnail)
+        Task { [weak self] in
+            guard let made = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) else { return }
+            self?.poster = made.nsImage
+        }
+    }
+
+    /// What the box shows now, for it to shrink with as it closes; nil where the window server draws the file (a
+    /// PDF's pages, a video, Quick Look), which a view's own drawing never holds: its poster stands in.
+    func snapshot() -> NSImage? {
+        guard view is PictureScrollView || view is TextScrollView, view.bounds.width >= 1, view.bounds.height >= 1,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let image = NSImage(size: view.bounds.size)
+        image.addRepresentation(rep)
+        return image
+    }
 
     /// The box closed: a playing video stops and lets its file go.
     func tearDown() {
@@ -257,35 +331,134 @@ final class FileViewerContent: ObservableObject {
 /// (`FERBWindowStore.viewer`). What is open shows as a rounded box over that place's own frame, so nothing resizes,
 /// moves or takes the keyboard when it opens. A card finds its place through `\.fileViewerSpot`; with none it is the
 /// chat's.
+///
+/// The box grows out of the card that was clicked and shrinks back into it (owner, 2026-12-05: "i didnt wanted an
+/// abrupt open in both, it shoudl be smooth expanded transition with curved borders"): a drawn stand-in
+/// (`FileViewerGhost`: the box's black glass, the file's name, a picture of the file) moves between the card and the
+/// box with its corners rounded all the way, its insides fading in as it grows. The file's own view waits hidden at the
+/// box's full size and shows only once the stand-in has landed, which then fades off it, so a PDF, a video or Quick
+/// Look never shows at full size before the box has grown. Closing shrinks the stand-in into the card where it is now
+/// (or, with the card out of sight, fades it as it shrinks a little). With Reduce Motion the box only cross-fades.
 @MainActor
 final class FileViewerSpot: ObservableObject {
     @Published private(set) var content: FileViewerContent?
+    /// The open file's own view shows: false while its box is still growing out of the card.
+    @Published private(set) var revealed = false
+    /// The stand-in moving between the card and the box, while one moves.
+    @Published private(set) var morph: FileViewerMorph?
     /// Quick Look's one preview in this place, made when a file first needs it and lent to every other file it shows.
     /// FERB never closes it: closing a Quick Look before it had activated aborted the app (APP-715's crash).
     private var quickLook: QLPreviewView?
+    /// The card the open file was clicked on (none for one opened from a button or a list), held weakly.
+    private var card = WeakView()
+    private var morphs = 0
+    /// Reduce Motion: a plain cross-fade instead of the box growing and shrinking. Tests set it.
+    var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// The box growing out of its card: the notch's spring without the bounce (Motion.move), a breath longer for the
+    /// distance it covers.
+    static var grow: Animation { .spring(duration: 0.34, bounce: 0).speed(Motion.rate) }
+    /// Shrinking back: quicker than it came, never bouncing.
+    static var shrink: Animation { .spring(duration: 0.26, bounce: 0).speed(Motion.rate) }
+    /// Reduce Motion's cross-fade, both ways.
+    static var fade: Animation { .easeOut(duration: 0.2).speed(Motion.rate) }
+    /// The stand-in fading off the file's own view once that shows under it.
+    static var handOver: Animation { .easeOut(duration: 0.16).speed(Motion.rate) }
 
     nonisolated init() {}
 
-    /// Opens `url` here; the same file again leaves it as it is.
-    func show(_ url: URL) {
+    /// Opens `url` here, growing out of `card` (the clicked card's view; nil grows it out of the box's middle); the
+    /// same file again leaves it as it is.
+    func show(_ url: URL, from card: NSView? = nil) {
         let url = url.standardizedFileURL
         guard content?.url != url else { return }
         content?.tearDown()
         let opened = FileViewerContent(url: url, quickLook: { [unowned self] in self.sharedQuickLook() })
-        withAnimation(Motion.panel) { content = opened }
+        self.card = WeakView(card)
+        if reduceMotion() {
+            still { morph = nil }
+            withAnimation(Self.fade) {
+                content = opened
+                revealed = true
+            }
+            return
+        }
+        let moving = next(opened, start: 0, target: 1, picture: nil)
+        still {
+            content = opened
+            revealed = false
+            morph = moving
+        }
+        settle(moving)
     }
 
     /// ×, Esc or a click beside the box. False when nothing was open (Esc goes on to what it did before).
     @discardableResult
     func close() -> Bool {
         guard let open = content else { return false }
+        let picture = revealed ? open.snapshot() : nil
         open.tearDown()
-        withAnimation(Motion.exit) { content = nil }
+        if reduceMotion() {
+            still { morph = nil }
+            withAnimation(Self.fade) {
+                content = nil
+                revealed = false
+            }
+            return true
+        }
+        var moving: FileViewerMorph
+        if let growing = morph, growing.target == 1 {
+            // still growing: it turns back into its card from wherever it is
+            moving = growing
+            moving.target = 0
+        } else {
+            moving = next(open, start: 1, target: 0, picture: picture)
+        }
+        still {
+            content = nil
+            revealed = false
+            morph = moving
+        }
+        settle(moving)
         return true
+    }
+
+    /// The stand-in reached `target` (its animation ended): grown, the file's own view shows and the stand-in fades
+    /// off it; shrunk back, it is gone.
+    func landed(_ id: Int, at target: CGFloat) {
+        guard let morph, morph.id == id, morph.target == target else { return }
+        if target == 1 {
+            revealed = true
+            withAnimation(Self.handOver) { self.morph = nil }
+        } else {
+            still { self.morph = nil }
+        }
     }
 
     /// The place folded away (the notch closed): what plays stops, and the file stays open for his return.
     func pause() { content?.pause() }
+
+    private func next(_ content: FileViewerContent, start: CGFloat, target: CGFloat, picture: NSImage?) -> FileViewerMorph {
+        morphs += 1
+        return FileViewerMorph(id: morphs, content: content, card: card, start: start, target: target, picture: picture)
+    }
+
+    /// Where the end of an animation is never told (a window on no screen draws no frames), the box still ends where
+    /// it was going, a moment after it would have.
+    private func settle(_ moving: FileViewerMorph) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Motion.seconds(0.9)))
+            guard let self, let now = self.morph, now.id == moving.id, now.target == moving.target else { return }
+            if moving.target == 1 { self.revealed = true }
+            self.still { self.morph = nil }
+        }
+    }
+
+    private func still(_ change: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
+    }
 
     private func sharedQuickLook() -> QLPreviewView? {
         if quickLook == nil {
@@ -294,6 +467,25 @@ final class FileViewerSpot: ObservableObject {
         }
         return quickLook
     }
+}
+
+/// A view held weakly (a card's, a place's), so a closed card or page is never kept for the box.
+final class WeakView {
+    weak var view: NSView?
+    init(_ view: NSView? = nil) { self.view = view }
+}
+
+/// The stand-in between a card and its box: which file, which card, where it starts and where it is going (0 the card,
+/// 1 the box), and what the box showed when it closed (drawn as it shrinks; nil, the file's own poster).
+struct FileViewerMorph: Equatable {
+    let id: Int
+    let content: FileViewerContent
+    let card: WeakView
+    let start: CGFloat
+    var target: CGFloat
+    let picture: NSImage?
+
+    static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.target == b.target }
 }
 
 private struct FileViewerSpotKey: EnvironmentKey { static let defaultValue: FileViewerSpot? = nil }
@@ -312,40 +504,214 @@ extension View {
     func fileViewer(_ spot: FileViewerSpot, inset: EdgeInsets = EdgeInsets(), dim: Double = 0) -> some View {
         overlay { FileViewerLayer(spot: spot, inset: inset, dim: dim) }
     }
+
+    /// The card's own view, kept in `anchor`, for the box to grow out of and shrink back into (FileViewerSpot).
+    func fileViewerAnchor(_ anchor: WeakView) -> some View {
+        background(ViewProbe(held: anchor).allowsHitTesting(false))
+    }
 }
 
 struct FileViewerLayer: View {
     @ObservedObject var spot: FileViewerSpot
     var inset = EdgeInsets()
     var dim: Double = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// This place's own view, to find the clicked card in.
+    @State private var place = WeakView()
 
     var body: some View {
-        ZStack {
-            if let content = spot.content {
-                // the place around the box: a click there closes it (the notch's margins beside the chat count)
-                Color.black.opacity(dim).contentShape(Rectangle())
+        GeometryReader { geo in
+            let box = CGRect(x: inset.leading, y: inset.top,
+                             width: max(0, geo.size.width - inset.leading - inset.trailing),
+                             height: max(0, geo.size.height - inset.top - inset.bottom))
+            let open = spot.content != nil
+            ZStack(alignment: .topLeading) {
+                ViewProbe(held: place, flipped: true).allowsHitTesting(false)
+                // the place around the box: a click there closes it (the notch's margins beside the chat count); its
+                // dimming comes and goes with the box
+                Color.black.opacity(open ? dim : 0)
+                    .contentShape(Rectangle())
                     .padding(dim > 0 ? 0 : -Space.xl)
+                    .allowsHitTesting(open)
                     .onTapGesture { spot.close() }
                     .accessibilityHidden(true)
-                    .transition(.opacity)
-                FileViewerBox(content: content, close: { spot.close() })
-                    .padding(inset)
-                    .id(content.url)
-                    // it grows out of the chat where it stands with the panel's spring and leaves faster than it came
-                    // (FileViewerSpot); with Reduce Motion it only fades
-                    .transition(reduceMotion ? .opacity : .asymmetric(
-                        insertion: .scale(scale: 0.96).combined(with: .opacity),
-                        removal: .scale(scale: 0.98).combined(with: .opacity)))
+                    .transaction(value: open) {
+                        $0.disablesAnimations = false
+                        $0.animation = open ? FileViewerSpot.grow : FileViewerSpot.shrink
+                    }
+                if let content = spot.content {
+                    FileViewerBox(content: content, shown: spot.revealed, close: { spot.close() })
+                        .frame(width: box.width, height: box.height)
+                        .opacity(spot.revealed ? 1 : 0)
+                        .allowsHitTesting(spot.revealed)
+                        .offset(x: box.minX, y: box.minY)
+                        .id(content.url)
+                        .transition(.opacity)
+                }
+                if let morph = spot.morph {
+                    FileViewerMorphView(morph: morph, from: cardRect(morph), to: box, spot: spot)
+                        .id(morph.id)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                }
             }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
     }
+
+    /// The clicked card's frame in this place, while it is in this place's window and in sight.
+    private func cardRect(_ morph: FileViewerMorph) -> CGRect? {
+        guard let card = morph.card.view, let place = place.view, let window = place.window, card.window === window,
+              !card.visibleRect.isEmpty else { return nil }
+        let rect = place.convert(card.convert(card.bounds, to: nil), from: nil)
+        return rect.intersects(place.bounds) ? rect : nil
+    }
+}
+
+/// Moves the stand-in to where its morph is going and tells the spot when it got there. Turned around while moving, it
+/// goes back from where it is, keeping its speed.
+private struct FileViewerMorphView: View {
+    let morph: FileViewerMorph
+    let from: CGRect?
+    let to: CGRect
+    let spot: FileViewerSpot
+    @State private var progress: CGFloat
+
+    init(morph: FileViewerMorph, from: CGRect?, to: CGRect, spot: FileViewerSpot) {
+        self.morph = morph
+        self.from = from
+        self.to = to
+        self.spot = spot
+        _progress = State(initialValue: morph.start)
+    }
+
+    var body: some View {
+        // with no card in sight it grows from, or shrinks into, the box a little smaller
+        FileViewerGhost(progress: progress, from: from ?? FileViewerGhost.noCard(to), to: to,
+                        content: morph.content, picture: morph.picture)
+            .onAppear { move(to: morph.target) }
+            .onChange(of: morph.target) { _, target in move(to: target) }
+    }
+
+    private func move(to target: CGFloat) {
+        let id = morph.id
+        guard progress != target else { return spot.landed(id, at: target) }
+        withAnimation(target == 1 ? FileViewerSpot.grow : FileViewerSpot.shrink, completionCriteria: .logicallyComplete) {
+            progress = target
+        } completion: {
+            spot.landed(id, at: target)
+        }
+    }
+}
+
+/// The box as it grows out of a card (`progress` 0) to its place (1): its frame and corners between the two, its black
+/// glass, its head fading in, and a picture of the file (the picture itself, a document's first page, a video's first
+/// frame, Quick Look's thumbnail, else the file's icon). Shrinking, it shows what the box showed.
+struct FileViewerGhost: View, Animatable {
+    var progress: CGFloat
+    let from: CGRect
+    let to: CGRect
+    @ObservedObject var content: FileViewerContent
+    var picture: NSImage? = nil
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    /// Where it starts with no card to grow out of: the box, a little smaller.
+    static func noCard(_ box: CGRect) -> CGRect { box.insetBy(dx: box.width * 0.04, dy: box.height * 0.04) }
+
+    private static func clamp(_ value: CGFloat) -> CGFloat { min(1, max(0, value)) }
+
+    private func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * progress }
+
+    var body: some View {
+        let t = progress
+        let width = max(1, mix(from.width, to.width)), height = max(1, mix(from.height, to.height))
+        let radius = mix(Radius.inner, FileViewerBox.radius)
+        let head = FileViewerBox.headerHeight * t
+        let inside = Self.clamp((t - 0.45) / 0.55)
+        VStack(spacing: 0) {
+            FileViewerHead(content: content)
+                .frame(width: width, height: FileViewerBox.headerHeight)
+                .frame(width: width, height: head, alignment: .top)
+                .clipped()
+                .opacity(inside)
+            Hairline().opacity(inside)
+            ZStack {
+                content.bodyColor
+                look(CGSize(width: width, height: max(1, height - head)))
+            }
+            .frame(width: width, height: max(1, height - head))
+            .clipped()
+        }
+        .frame(width: width, height: height, alignment: .top)
+        .background {
+            Radius.shape(radius).fill(LinearGradient(colors: [.black, Tone.ink0], startPoint: .top, endPoint: .bottom))
+        }
+        .clipShape(Radius.shape(radius))
+        // it leaves the card faint and is whole by a quarter of the way
+        .opacity(Self.clamp(t / 0.25))
+        .offset(x: mix(from.minX, to.minX), y: mix(from.minY, to.minY))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .environment(\.colorScheme, .dark)
+    }
+
+    @ViewBuilder private func look(_ room: CGSize) -> some View {
+        if let picture {
+            // what the box showed as it closed, at the box's size: it shrinks with it
+            Image(nsImage: picture).resizable().scaledToFill().frame(width: room.width, height: room.height).clipped()
+        } else if let poster = content.poster {
+            switch content.posterPlace {
+            case .fitsOwnSize:
+                // as the picture opens: whole, never above its own size
+                Image(nsImage: poster).resizable().scaledToFit()
+                    .frame(maxWidth: min(room.width, poster.size.width), maxHeight: min(room.height, poster.size.height))
+            case .fits:
+                Image(nsImage: poster).resizable().scaledToFit().frame(maxWidth: room.width, maxHeight: room.height)
+            case .page:
+                // a document's first page as its view opens it: the page's width, from the top
+                Image(nsImage: poster).resizable().aspectRatio(contentMode: .fit).frame(width: room.width)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: room.width, height: room.height, alignment: .top)
+            }
+        } else if content.showsIconUntilPoster {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: content.url.path)).resizable().scaledToFit()
+                .frame(width: min(64, room.width * 0.6), height: min(64, room.height * 0.6))
+        }
+    }
+}
+
+/// A view that keeps itself in `held`, for the box to measure cards and places by; it draws nothing and takes no
+/// click.
+private struct ViewProbe: NSViewRepresentable {
+    let held: WeakView
+    var flipped = false
+
+    func makeNSView(context: Context) -> FileViewerProbe {
+        let view = FileViewerProbe()
+        view.place = flipped
+        held.view = view
+        return view
+    }
+
+    func updateNSView(_ view: FileViewerProbe, context: Context) { held.view = view }
+}
+
+/// A card's or a place's probe (ViewProbe): a place's counts from its top left, as SwiftUI does.
+final class FileViewerProbe: NSView {
+    var place = false
+    override var isFlipped: Bool { place }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// The box: the lab's look head (re.given.open, `LookHead`: the name, what it is, the way back) over the file's own
 /// view, on the notch's black glass, its corners the chat cards' scaled up to the box's size.
 struct FileViewerBox: View {
     @ObservedObject var content: FileViewerContent
+    /// The file's own view shows (FileViewerSpot.revealed): false while the box grows out of its card.
+    var shown = true
     let close: () -> Void
 
     /// The chat's card corner (Radius.surface, 14) scaled up for a box the chat's whole size.
@@ -354,10 +720,10 @@ struct FileViewerBox: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            FileViewerHead(content: content, close: close)
             Hairline()
             ZStack {
-                FileViewerBody(view: content.view, radius: Self.radius)
+                FileViewerBody(view: content.view, radius: Self.radius, shown: shown)
                 if content.kind == .audio {
                     // a sound has no picture: its file's icon above the player's controls
                     Image(nsImage: NSWorkspace.shared.icon(forFile: content.url.path)).resizable().scaledToFit()
@@ -376,8 +742,17 @@ struct FileViewerBox: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(content.name)
     }
+}
 
-    private var header: some View {
+/// The box's head: the lab's look head (the name, what it is), the zoom, the ways on and ×. The growing stand-in draws
+/// the same head with no `close`: only its look, with no buttons that answer or keys that act.
+struct FileViewerHead: View {
+    @ObservedObject var content: FileViewerContent
+    var close: (() -> Void)? = nil
+
+    private var live: Bool { close != nil }
+
+    var body: some View {
         HStack(spacing: Space.s) {
             // the lab's look head: the name, then what it is, on one line; the name gives way first, the controls
             // always show whole
@@ -397,16 +772,16 @@ struct FileViewerBox: View {
             if let percent = content.zoomPercent {
                 HStack(spacing: 0) {
                     IconButton("minus", label: "Zoom out · ⌘−", size: 24) { content.zoom(in: false) }
-                        .keyboardShortcut("-", modifiers: .command)
+                        .keyboardShortcut(live ? KeyboardShortcut("-", modifiers: .command) : nil)
                     Button { content.zoomReset() } label: {
                         Text("\(percent)%").ink(.caption, .dim).monospacedDigit().frame(minWidth: 38)
                     }
                     .buttonStyle(.plain)
-                    .keyboardShortcut("0", modifiers: .command)
+                    .keyboardShortcut(live ? KeyboardShortcut("0", modifiers: .command) : nil)
                     .help("Back to the start · ⌘0")
                     .accessibilityLabel("Zoom \(percent) percent. Back to the start")
                     IconButton("plus", label: "Zoom in · ⌘+", size: 24) { content.zoom(in: true) }
-                        .keyboardShortcut("=", modifiers: .command)
+                        .keyboardShortcut(live ? KeyboardShortcut("=", modifiers: .command) : nil)
                 }
                 .fixedSize()
             }
@@ -417,16 +792,17 @@ struct FileViewerBox: View {
                 }
                 IconButton("folder", label: "Show in Finder", size: 26) { HandOff.reveal([content.url]) }
                 IconButton("square.and.arrow.up", label: "Share", size: 26) { share() }
-                    .background(ShareAnchor(content: content))
-                IconButton("xmark", label: "Close · Esc", size: 26, action: close)
-                    .keyboardShortcut(.cancelAction)
+                    .background { if live { ShareAnchor(content: content) } }
+                IconButton("xmark", label: "Close · Esc", size: 26) { close?() }
+                    .keyboardShortcut(live ? KeyboardShortcut.cancelAction : nil)
                     .accessibilityLabel("Close \(content.name)")
             }
             .fixedSize()
         }
         .padding(.leading, Space.l)
         .padding(.trailing, Space.s)
-        .frame(height: Self.headerHeight)
+        .frame(height: FileViewerBox.headerHeight)
+        .allowsHitTesting(live)
     }
 
     private func share() {
@@ -449,9 +825,13 @@ private struct ShareAnchor: NSViewRepresentable {
 
 /// The file's own view, made once by its content, in a carrier whose layer rounds the box's lower corners: SwiftUI's
 /// clip doesn't reach into AppKit's own drawing (a PDF's pages, a video, Quick Look).
+/// Until `shown` the carrier draws nothing, set on its own layer (the file keeps laying out under it): SwiftUI's
+/// opacity isn't promised to reach what AppKit or the window server draws, and the file's view must never show at the
+/// box's size while the box is still growing.
 private struct FileViewerBody: NSViewRepresentable {
     let view: NSView
     let radius: CGFloat
+    var shown = true
 
     func makeNSView(context: Context) -> NSView {
         let carrier = NSView()
@@ -460,6 +840,7 @@ private struct FileViewerBody: NSViewRepresentable {
         carrier.layer?.cornerCurve = .continuous
         carrier.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]   // the lower two
         carrier.layer?.masksToBounds = true
+        carrier.alphaValue = shown ? 1 : 0
         view.frame = carrier.bounds
         view.autoresizingMask = [.width, .height]
         carrier.addSubview(view)
@@ -471,6 +852,7 @@ private struct FileViewerBody: NSViewRepresentable {
             view.frame = carrier.bounds
             carrier.addSubview(view)
         }
+        carrier.alphaValue = shown ? 1 : 0
     }
 }
 

@@ -5285,7 +5285,8 @@ paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ListeningPlace.swift"]
 title = "No live picture or Stop on a request's card; pictures in the work row; no dot on the notch's line"
 by = "owner"
 date = 2026-12-04
-status = "active"
+status = "superseded"
+superseded_by = "APP-1225"
 supersedes = ["APP-888", "APP-891", "APP-912", "PHN-731"]
 words = "remove this stop button, i didnt knew it was in teh redesign i shipped. damn its not correct at all.  and how did the vidoe circle ended up in the task box??? wasnt it below in the redesgin too??? / it shodnt be in the task circle. / alsi in the ack text taht arrives at notch, remove hte dot from there"
 words_source = "Owner 2026-12-04 with a screenshot of a running request's card in the Mac chat (its round picture beside the live line, Stop at its foot)."
@@ -5596,7 +5597,8 @@ paths = ["apps/mac/FERBNotch/Sources/FERBNotch/RequestSlip.swift", "apps/mac/FER
 title = "FERB's first words show in a request's card whenever nothing else there says what is happening"
 by = "owner"
 date = 2026-12-05
-status = "active"
+status = "superseded"
+superseded_by = "APP-1224"
 words = "Show them"
 words_source = "Owner 2026-12-05, to: FERB's first words were missing, leaving a blank box; the lab never shows them inside the request card. Show them in the card?"
 rule = "Refines APP-1192 (re.request). A request's card shows FERB's acknowledgement when the card has nothing else to say (no row, answer or question yet), with \"Working in <app>\" under it while live; a request that ended with no answer says how it ended (the task list's words). A card is never an empty box."
@@ -5734,3 +5736,45 @@ status = "active"
 rule = "For PHN-895 (the owner, on the Mac's brief dim: 'its not niticable , so do it if you wnat'). His bubble shows at full colour from the moment he sends; 'Sends when FERB is back' and the failure line with Try again stay as they were."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift"]
 untestable = "A drawing choice with no behaviour: the bubble's opacity; checked in the shot pictures."
+
+[APP-1224]
+title = "FERB's first reply stays at the top of a request's card for the request's whole life"
+by = "owner"
+date = 2026-12-05
+status = "active"
+supersedes = ["APP-1210"]
+words = "where did the ack res go??? it just vanished right after this plan came - IT SHOULDNT"
+words_source = "Owner 2026-12-05, with a picture of a request card whose acknowledgement went when its parts arrived."
+rule = "On the Mac and both phones a request's card always starts with FERB's acknowledgement; once parts or steps show, the stated plan lines it repeats are left out. A request that ended with no answer still says how it ended. A card is never an empty box."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift", "apps/mac/FERBNotch/Sources/FERBNotch/RequestSlip.swift"]
+
+[APP-1225]
+title = "A request in parts shows each running part's live picture, lines between parts, and no step count"
+by = "owner"
+date = 2026-12-05
+status = "active"
+supersedes = ["APP-1180"]
+words = "didnt i had a per row live preview for tasks in multi stpe thngs??? ... FIX THAT TOO / i liked hte line separtation between rows for multi step ... FIX THIS TOO / what is this 5 steps??? also its showing wrong info. REMOVE THIS COMPLETLY / [colours] i liked that"
+words_source = "Owner 2026-12-05, four messages about the redesigned request card on the installed build."
+rule = "On the Mac and both phones a request in parts draws a live picture beside each running part (APP-888/891/912, PHN-726/731) and a line between parts; the card takes its parts' colour (asks amber, failed red, paused blue). One ask's picture stays in the work row. No \"N steps\" control. No Stop on the card; no dot on the notch's line."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift", "apps/mac/FERBNotch/Sources/FERBNotch/RequestSlip.swift"]
+
+[APP-1226]
+title = "FERB's pointer shows at every act on the Mac, glides between them and stays until the task ends"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "it to be rpesent at eveyrhgin its doing - even wehn pressing dom/ax tree whatever - NOT occasionally on lciks and vanoshing ... if not moving in plaec then glowing is good too / but why a timer tho??"
+words_source = "Owner 2026-12-05, asking for a modern always-present pointer like other agents' cursors; then, of a 20-second rest, why a timer."
+rule = "Refines APP-588 (still click-through, never key). Every act on the Mac with a known place moves FERB's pointer there (the window's centre when the element's own place is unknown); between acts it rests, glowing, where it last acted. It fades only when its task ends, stops, pauses or leaves the running list: no timer."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/CursorOverlay.swift", "engine/crates/ferb-mac-hands/src/tools.rs"]
+
+[APP-1227]
+title = "A file or link given in the composer opens like any file: the rounded box growing from its chip"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "gotta fix this in app preview / i didnt wanted an abrupt open in both, it shoudl be smooth expanded transition with curved borders, it should be smooht and good"
+words_source = "Owner 2026-12-05, with pictures of the composer's file preview opening above the row, and of the abrupt viewer."
+rule = "Refines APP-1222. On the Mac a file attached in the composer opens in the in-chat viewer box; a link opens in the browser. On the Mac and both phones the viewer grows from the card or chip it was opened from, with rounded corners, and shrinks back to it; under Reduce Motion it cross-fades."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/FileViewer.swift"]

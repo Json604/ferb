@@ -39,30 +39,54 @@ struct ViewerShown {
     var shielded = false
 }
 
-/// The viewer over the chat's place: the dimmed chat behind (a tap closes), the box inset 8 on every side.
+/// The viewer over the chat's place: the dimmed chat behind (a tap closes), the box inset 8 on every side. It grows out
+/// of what he tapped into the box (the sheet's spring, about 0.3 s; the owner, 2026-12-05: "it shoudl be smooth
+/// expanded transition with curved borders"), its corners going from the tile's to the box's and what it shows fading in
+/// as it grows; it shrinks back into the tile when it closes. A swipe down carries it with the finger, smaller and
+/// rounder as it goes, and it springs back or closes. One whose tile went (scrolled away) gets a short scale and fade;
+/// under Reduce Motion it fades. Android: ui/Viewer.kt `ChatViewer`.
 struct ChatViewerHost: View {
     @Bindable var model: AppModel
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.viewerOrigins) private var origins
     @State private var share: ShareItem?
+    /// How far the box has grown out of what he tapped: 0 the tile (or nothing), 1 the whole box (at rest).
+    @State private var grow: CGFloat = 1
+    /// What goes back into its tile while the box closes.
+    @State private var closing: ViewerState?
+    /// What it opened from, and where that is (global points) with its corners; none: a scale and a fade.
+    @State private var fromKey: String?
+    @State private var from: CGRect?
+    @State private var fromRadius: CGFloat = 0
+    /// His swipe down, in points.
+    @State private var drag: CGFloat = 0
+    /// This view's place on the screen, for the tile's place in it.
+    @State private var area: CGRect = .zero
 
     var body: some View {
-        ZStack {
-            if let v = model.viewer {
-                Color.black.opacity(Self.scrim)
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.closeViewer() }
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-                ViewerBox(shown: ViewerShown.of(v, model: model), onClose: { model.closeViewer() },
-                          onOpenWith: { model.viewerOpenWith() }, onRetry: { model.viewerRetry() },
-                          onOpenPage: { openURL($0) })
-                    .padding(8)
-                    .id(v.what)
-                    .transition(Self.transition(reduce: reduce))
+        GeometryReader { geo in
+            let open = model.viewer != nil
+            let pull = min(max(drag / max(geo.size.height - 16, 1), 0), 1)
+            ZStack {
+                if let v = model.viewer ?? closing {
+                    Color.black.opacity(Self.scrim * Double(min(max(grow, 0), 1)) * (1 - 0.5 * pull))
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.closeViewer() }
+                        .allowsHitTesting(open)
+                        .accessibilityHidden(true)
+                    ViewerBox(shown: ViewerShown.of(v, model: model), drag: $drag, onClose: { model.closeViewer() },
+                              onOpenWith: { model.viewerOpenWith() }, onRetry: { model.viewerRetry() },
+                              onOpenPage: { openURL($0) })
+                        .modifier(Growing(p: grow, from: tile(in: geo.size), fromRadius: fromRadius, drag: drag, size: geo.size, reduce: reduce))
+                        .allowsHitTesting(open)
+                        .id(v.what)
+                }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
-        .animation(model.viewer == nil ? FerbMotion.exit.animation : Self.opening, value: model.viewer?.what)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { area = $0 }
+        .onChange(of: model.viewer) { old, new in moved(from: old, to: new) }
         // Open with: the share sheet once the bytes are here (PHN-517: only on his tap)
         .onChange(of: model.viewer?.sharing == true && model.viewerFile?.phase == .done, initial: true) { _, ready in
             guard ready, let t = model.viewerFile else { return }
@@ -74,24 +98,123 @@ struct ChatViewerHost: View {
 
     /// The scrim over the chat behind the box (Motion's SCRIM_ALPHA on Android).
     static let scrim = 0.5
-    /// Opening: the panel's spring, 0.45 s with a little bounce; closing: the 120 ms exit.
-    static let opening = Animation.spring(duration: 0.45, bounce: 0.12)
+    /// Growing and shrinking: the sheet's spring (0.30 s, bounce 0.08), as on Android.
+    static let growing = FerbMotion.sheet.animation
+    /// A box whose tile went closes with a short scale and fade, easing out; under Reduce Motion it only fades.
+    static let fading = Animation.easeOut(duration: 0.25)
+    static let reduced = Animation.linear(duration: 0.12)
 
-    static func transition(reduce: Bool) -> AnyTransition {
-        reduce ? .opacity : .asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity),
-                                        removal: .scale(scale: 0.96).combined(with: .opacity))
+    /// The tile's place in this view (a tile under its edge, the composer's, opens from that edge).
+    private func tile(in size: CGSize) -> CGRect? {
+        guard let f = from else { return nil }
+        let t = f.offsetBy(dx: -area.minX, dy: -area.minY)
+        let top = min(max(t.minY, 0), size.height)
+        return CGRect(x: t.minX, y: top, width: t.width, height: min(max(t.maxY, top), size.height) - top)
+    }
+
+    private func moved(from old: ViewerState?, to new: ViewerState?) {
+        guard old?.what != new?.what else { return }
+        if new != nil {
+            if closing != nil {
+                // opened again while it went back: on from where it is
+                closing = nil
+                withAnimation(reduce ? Self.reduced : Self.growing) { grow = 1 }
+            } else if old == nil {
+                drag = 0
+                fromKey = origins?.take()
+                let o = reduce ? nil : origins?.frame(fromKey)
+                from = o?.rect
+                fromRadius = o?.radius ?? 0
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) { grow = 0 }
+                DispatchQueue.main.async { withAnimation(reduce ? Self.reduced : Self.growing) { grow = 1 } }
+            }
+        } else if let old {
+            // back into the tile where it is now; one that went: a short scale and fade
+            closing = old
+            let o = reduce ? nil : origins?.frame(fromKey)
+            from = o?.rect
+            fromRadius = o?.radius ?? 0
+            withAnimation(reduce ? Self.reduced : o != nil ? Self.growing : Self.fading, completionCriteria: .logicallyComplete) {
+                grow = 0
+            } completion: {
+                guard model.viewer == nil else { return }
+                closing = nil
+                grow = 1
+                drag = 0
+            }
+        }
     }
 }
 
-/// The box itself: FERB's black, the card's corners and the panel's shadow; the name, its detail and the × on top, the
-/// thing under them. Dragged down past a quarter of its height (or flung) it closes; less, it springs back.
+/// The box at one moment of its growing (`p`, 0 the tile, 1 the whole box): where it is, its corners, its surface and
+/// what it shows. What it shows is laid out once at the whole box's size and scaled to the box's width, so nothing in it
+/// is laid out again as it grows. FERB's black, the corners and the panel's shadow are drawn here.
+struct Growing: ViewModifier, Animatable {
+    var p: CGFloat
+    let from: CGRect?
+    let fromRadius: CGFloat
+    let drag: CGFloat
+    let size: CGSize
+    let reduce: Bool
+
+    var animatableData: CGFloat {
+        get { p }
+        set { p = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let pad: CGFloat = 8
+        let w = max(size.width - 2 * pad, 1), h = max(size.height - 2 * pad, 1)
+        // his swipe carries it down with the finger, up to a fifth smaller and rounder
+        let pull = min(max(drag / h, 0), 1)
+        let k = 1 - 0.2 * pull
+        let whole = CGRect(x: pad + w * (1 - k) / 2, y: pad + drag, width: w * k, height: h * k)
+        let round = PhoneRadius.card * (1 + 0.6 * min(pull * 4, 1))
+        let q = min(max(p, 0), 1)
+        let rect: CGRect
+        let radius: CGFloat
+        let surface: Double
+        let inner: Double
+        if let from {
+            rect = CGRect(x: from.minX + (whole.minX - from.minX) * p, y: from.minY + (whole.minY - from.minY) * p,
+                          width: from.width + (whole.width - from.width) * p, height: from.height + (whole.height - from.height) * p)
+            radius = fromRadius + (round - fromRadius) * q
+            surface = Double(min(q / 0.3, 1))
+            inner = Double(max((q - 0.3) / 0.7, 0))
+        } else {
+            let s = reduce ? 1 : 0.94 + 0.06 * p
+            rect = CGRect(x: whole.midX - whole.width * s / 2, y: whole.midY - whole.height * s / 2, width: whole.width * s, height: whole.height * s)
+            radius = round
+            surface = Double(q)
+            inner = 1
+        }
+        let shape = PhoneRadius.shape(radius)
+        return content
+            .frame(width: w, height: h)
+            .scaleEffect(max(rect.width, 1) / w)
+            .opacity(inner)
+            .frame(width: max(rect.width, 1), height: max(rect.height, 1))
+            .clipShape(shape)
+            // the shadow is the box's alone: on the whole view SwiftUI would give every page and line inside one too
+            .background { shape.fill(PhoneTone.ferb).panelShadow() }
+            .opacity(surface)
+            .position(x: rect.midX, y: rect.midY)
+    }
+}
+
+/// The box itself: the name, its detail and the × on top, the thing under them (FERB's black, the card's corners and
+/// the panel's shadow are the host's `Growing`). Dragged down past a quarter of its height (or flung) it closes; less,
+/// it springs back.
 struct ViewerBox: View {
     let shown: ViewerShown
+    /// His swipe down: the host carries the box with it.
+    @Binding var drag: CGFloat
     var onClose: () -> Void = {}
     var onOpenWith: () -> Void = {}
     var onRetry: () -> Void = {}
     var onOpenPage: (URL) -> Void = { _ in }
-    @State private var drag: CGFloat = 0
     @State private var height: CGFloat = 1
 
     /// Past this share of the box's height, or faster than `fling` points a second, a drag down closes it.
@@ -99,7 +222,6 @@ struct ViewerBox: View {
     static let fling: CGFloat = 900
 
     var body: some View {
-        let shape = PhoneRadius.shape(PhoneRadius.card)
         VStack(spacing: 0) {
             header.contentShape(Rectangle()).gesture(dismissDrag)
             content
@@ -108,12 +230,7 @@ struct ViewerBox: View {
                 .padding(.horizontal, 8).padding(.bottom, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(shape)
-        // the shadow is the box's alone: on the whole view SwiftUI would give every page and line inside one too
-        .background { shape.fill(PhoneTone.ferb).panelShadow() }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = max($0, 1) }
-        .offset(y: drag)
-        .opacity(1 - Double(min(drag / max(height, 1), 0.6)) * 0.5)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { onClose() }
         .modifier(Shield(on: shown.shielded))
@@ -137,9 +254,10 @@ struct ViewerBox: View {
         .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
     }
 
-    /// The drag that closes it: on the header always, on a body that doesn't scroll or pan itself.
+    /// The drag that closes it: on the header always, on a body that doesn't scroll or pan itself. Read on the screen:
+    /// the box moves and shrinks under the finger.
     private var dismissDrag: some Gesture {
-        DragGesture(minimumDistance: 8)
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { drag = max(0, $0.translation.height) }
             .onEnded { v in dragEnded(v.translation.height, v.velocity.height) }
     }
@@ -269,7 +387,7 @@ struct ZoomablePicture: View {
                         base = scale
                         if scale <= 1.01 { withAnimation(KitMotion.move) { scale = 1; base = 1; offset = .zero; start = .zero } }
                     })
-                .simultaneousGesture(DragGesture(minimumDistance: 8)
+                .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
                     .onChanged { v in
                         if scale > 1 {
                             offset = clamp(CGSize(width: start.width + v.translation.width, height: start.height + v.translation.height), geo.size)
@@ -632,5 +750,21 @@ extension ViewerShown {
         texts[path] = t
         keep(path)
         return t
+    }
+}
+
+// MARK: A picture the Mac no longer holds
+
+/// A picture FERB showed in an answer that the Mac no longer holds (ORCH-807: it lives in the Mac's memory only, so a
+/// restart loses it): its place, the bubble's width and 170 high on a chip's corners, and FERB.app's own line under it
+/// (ShownPictures.goneLine). Android: Main.kt `AnswerPicture`.
+struct PictureGone: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            PhoneRadius.shape(PhoneRadius.chip).fill(PhoneTone.ferbFill.opacity(0.6))
+                .frame(maxWidth: .infinity).frame(height: 170)
+            Text(L.s("answer_picture_gone")).phone(.caption, PhoneTone.onFerbDim)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

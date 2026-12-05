@@ -87,6 +87,32 @@ final class RequestsTests: XCTestCase {
         XCTAssertEqual(slip.state, .done)
     }
 
+    /// FERB's acknowledgement stays at the top of its request's slip for the request's whole life, the parts shown under
+    /// it (the owner, 2026-12-05: "where did the ack res go??? it just vanished right after this plan came - IT
+    /// SHOULDNT"); with the parts in the slip, the plan's own list of steps isn't said again, its other lines stay. A
+    /// part that couldn't be done colours the slip red, as the card did before the redesign.
+    // decision: APP-1224, APP-1188
+    func testTheAcknowledgementStaysAtTheSlipsTopAndAFailedPartColoursIt() throws {
+        let card: [String: Any] = ["request_id": "r1", "task_id": "t-1", "total": 2, "done": 1, "line": "1 of 2 done", "lines": [String](),
+                                   "rows": [["part": "a", "label": "Find the rules", "state": "done", "step": "s1", "text": "Found them."],
+                                            ["part": "b", "label": "Check the sites", "state": "failed", "step": "s2", "text": "No page."]]]
+        let lines = ["Here's the plan; I'm starting now. Reply to change anything:", "- Find the rules", "- Check the sites",
+                     "Working in Safari"]
+        let v = try view([message("m1", "r1", "two parts"),
+                          entry("p1", "plan", "r1", ["text": "Finding the rules and checking the sites.",
+                                                     "plan_line": "Finding the rules and checking the sites.", "lines": lines,
+                                                     "card": card], task: "t-1"),
+                          answer("a1", "r1", "m1", "Found the rules; the sites didn't load.", status: "done_with_gaps")])
+        let slip = try XCTUnwrap(slips(Requests.group(ChatModel.rows(v), Requests.of(v))).first)
+        guard case .rich(let key, _, let copy, let tail, _)? = slip.lead else { return XCTFail("the acknowledgement leads the slip") }
+        XCTAssertTrue(key.hasSuffix(":first"))
+        XCTAssertEqual(copy, "Finding the rules and checking the sites.")
+        XCTAssertEqual(tail, ["Working in Safari"], "the stated steps aren't said again above the parts")
+        XCTAssertFalse(slip.outcome.contains { $0.key == key }, "said once, at the top")
+        XCTAssertEqual(slip.task?.tint, .failed)
+        XCTAssertEqual(ChatModel.withoutStatedSteps(["Working in Safari"]), ["Working in Safari"])
+    }
+
     /// Where a request stands: asking wins, then paused, then working; an ended turn by its status, stopped by him is
     /// never "failed".
     // decision: APP-1161, ORCH-613

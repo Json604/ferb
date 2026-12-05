@@ -35,10 +35,11 @@ struct TaskActivityBubble: View {
         item.title + (waits(item) ? ", waiting for you" : item.isPaused ? ", paused" : ", working")
     }
 
-    /// Every running task's picture is here, by the work row, and nowhere in the cards (the owner, 2026-12-04: "it
-    /// shouldn't be in the task" card, APP-1180). A paused task keeps its picture as it was (APP-901).
+    /// APP-891: a preview is shown once: a task whose card rows show their own live pictures on screen now has no
+    /// picture here (the work row's count and time still count it); a request with one ask keeps its picture here only
+    /// (APP-1180). A paused task keeps its picture as it was (APP-901).
     private var activeTasks: [TaskItem] {
-        model.taskItems.filter { $0.isUnderway }
+        model.taskItems.filter { $0.isUnderway && !model.rowsShowPreview(of: $0.backendID ?? $0.id) }
     }
     private var featured: [TaskItem] { Array(activeTasks.prefix(2)) }
     private var remaining: [TaskItem] { Array(activeTasks.dropFirst(2)) }

@@ -59,6 +59,9 @@ struct ChecklistLineView: View {
     let line: ChecklistLine
     let task: String
     @ObservedObject var model: NotchModel
+    /// APP-888, APP-895: a step a waiting part of a request in parts waits on shows its own live picture while it runs;
+    /// a request with one ask keeps its picture in the work row only (APP-1180).
+    var preview = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
@@ -75,7 +78,11 @@ struct ChecklistLineView: View {
             }
             .layoutPriority(1)
             Spacer(minLength: 0)
-            // no live picture in a card: the pictures are in the work row at the chat's foot (the owner, 2026-12-04, APP-1180)
+            if preview, line.isRunning, !line.step.stepTaskID.isEmpty {
+                RowPreview(model: model, preview: model.preview(task: task, worker: line.step.stepTaskID),
+                           label: line.step.label, task: task)
+                    .alignmentGuide(.firstTextBaseline) { $0[.top] + 12 }
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(line.step.label + ", " + line.stateName + (line.isRunning ? line.words.map { ": " + $0 } ?? "" : ""))

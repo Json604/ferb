@@ -37,7 +37,7 @@ public enum AppSheet: Equatable, Sendable {
     case days(key: String)
     case live(taskId: String)
     /// A running task's short view (kb PHN-725; FERB.app's TaskShortView): its picture, title, line, Watch live, Stop.
-    case task(taskId: String)
+    case task(taskId: String, worker: String?)
     /// The sites a task contacted (FERB.app's "Sites visited"), by the chat row that has them.
     case sites(row: String)
     /// "How it went" (re.phone.request, e3 §9b): each site FERB used for this request, what it took there, the one chosen.
@@ -1213,8 +1213,11 @@ public final class AppModel {
             await before?.value
             guard let self else { return }
             if statusOnly { self.statusQueued = false } else { self.lastView = read }
-            let status = await self.api.lastStatus()
-            let view = self.lastView
+            // the questions the Mac said no longer wait stay closed here till its chat says more of them (kb PHN-108)
+            let last = await self.api.lastStatus()
+            let closed = self.stillClosed(self.lastView, last)
+            let status = NotWaiting.strip(last, closed)
+            let view = NotWaiting.strip(self.lastView, closed)
             let mac = self.ui.macTasks
             // made from the whole transcript: off the main actor for a long chat (kb PHN-714), in place for a short one
             let made: Made
@@ -1392,6 +1395,7 @@ public final class AppModel {
             readTemporary()
             // opened without the prompt (kb PHN-846): the Mac's word on this phone, which no unlock read
             if macInfoDue { macInfoDue = false; await afterMacUnlock() }
+            await checkWaiting()
         }
     }
 
@@ -2567,8 +2571,53 @@ public final class AppModel {
             refresh()
         case .notSent: break
         case .needsPairingAgain: note(Note(ui.keys?.updateFingerprint == true ? "answer_needs_fingerprint" : "answer_needs_pairing"))
+        case .failed(let e) where e.linkCode == NotWaiting.code: notWaiting(approvalId)
         case .failed(let e): failed(e)
         }
+    }
+
+    /// The chat's questions as last read, the temporary chat's too.
+    private var chatQuestions: [QuestionItem]? {
+        lastView.map { $0.questions + (lastTemporary?.transcript.questions ?? []) }
+    }
+
+    /// The ids closed here that stay closed (kb PHN-108, [NotWaiting.still]); kept so.
+    private func stillClosed(_ view: TranscriptView?, _ status: PhoneStatus?) -> Set<String> {
+        let items = view.map { $0.questions + (lastTemporary?.transcript.questions ?? []) }
+        let still = NotWaiting.still(prefs.notWaiting, items, status)
+        prefs.notWaiting = still
+        return Set(still.map(\.id))
+    }
+
+    /// The Mac refused his answer because the question no longer waits (kb PHN-108: answered on the Mac, or ended): its
+    /// card closes at once and stays closed till the Mac's chat says more of it ([NotWaiting]), with one short line.
+    private func notWaiting(_ approvalId: String) {
+        prefs.notWaiting = NotWaiting.close(prefs.notWaiting, approvalId, chatQuestions)
+        note(Note("question_gone"))
+        closedChanged()
+    }
+
+    /// Closed questions changed: the chat, the temporary chat and the notifications are drawn again without them.
+    private func closedChanged() {
+        if let t = lastTemporary { showTemporary(t) }
+        statusChanged()
+    }
+
+    /// After the chat synced (the app opened, the link back): the Mac's list of what waits, read now, closes every open
+    /// question of the chat it doesn't hold (kb PHN-108): one answered on the Mac while this phone was away, or whose
+    /// entry the Mac's chat left open. One cheap call, only when the chat holds an open question.
+    private func checkWaiting() async {
+        guard case .ok(let v?) = await api.transcript() else { return }
+        let items = v.questions + (lastTemporary?.transcript.questions ?? [])
+        let known = Set(prefs.notWaiting.map(\.id))
+        guard items.contains(where: { q in q.open && q.approvalId.map { !known.contains($0) } ?? false }) else { return }
+        guard case .ok(let status) = await api.status() else { return }
+        let stale = NotWaiting.unlisted(items, status).filter { !known.contains($0) }
+        if stale.isEmpty { return }
+        AppLog.i("questions no longer waiting on the Mac: \(stale.count)")
+        prefs.notWaiting = stale.reduce(prefs.notWaiting) { NotWaiting.close($0, $1, items) }
+        if let t = lastTemporary { showTemporary(t) }
+        refresh()
     }
 
     /// A hidden answer (PHN-109, PHN-110; kb PHN-536): the typed UTF-16 units go into the library's [SecretInput] one
@@ -2680,9 +2729,12 @@ public final class AppModel {
         }
     }
 
-    /// The pictures FERB shows in its answers, by id, newest kept; an id the Mac no longer holds, or that can't come on
-    /// this path, is simply not drawn.
+    /// The pictures FERB shows in its answers, by id, newest kept; one that can't come on this path (the shared relay)
+    /// is simply not drawn.
     public private(set) var answerPictures: [String: Data] = [:]
+    /// The pictures FERB showed that the Mac no longer holds (they live in its memory only, ORCH-807: its restart lost
+    /// them): the answer draws their place with the Mac's line, "This picture is no longer available."
+    public private(set) var picturesGone = Set<String>()
     @ObservationIgnored private var pictureAsked = Set<String>()
     @ObservationIgnored private var pictureOrder: [String] = []
 
@@ -2700,7 +2752,7 @@ public final class AppModel {
                     pictureOrder.removeAll { $0 == id }
                     pictureOrder.append(id)
                     while pictureOrder.count > Self.givenPicturesKept { answerPictures[pictureOrder.removeFirst()] = nil }
-                case .ok(nil): break
+                case .ok(nil): picturesGone.insert(id)
                 case .failed: pictureAsked.remove(id)
                 }
             }
@@ -2957,25 +3009,40 @@ public final class AppModel {
         }
     }
 
-    public func showTask(_ taskId: String?) {
+    public func showTask(_ taskId: String?, worker: String? = nil) {
         guard let taskId else { return }
-        sheet = .task(taskId: taskId)
+        sheet = .task(taskId: taskId, worker: worker)
         let l = api.link
-        if !(l?.path == .publicRelay || (l?.phase == .online && l?.bulkAllowed == false)) { live.start(taskId) }
+        if !(l?.path == .publicRelay || (l?.phase == .online && l?.bulkAllowed == false)) { live.start(taskId, worker: worker) }
     }
 
-    /// The work row is on screen with these tasks' pictures (empty: it went), kb PHN-725. Its circles are the only live
-    /// pictures in the chat: a request's slip shows none (APP-1180).
+    /// The card rows on screen with their own pictures, by row (kb PHN-726; FERB.app's RowPreview): their keys.
+    @ObservationIgnored private var rowPictureKeys: [String: [String]] = [:]
+    /// The tasks whose card rows show their pictures now: the work row leaves their circles out (APP-891).
+    public private(set) var tasksWithRowPictures: Set<String> = []
+
+    /// The work row is on screen with these tasks' pictures (empty: it went), kb PHN-725. A request in parts on screen
+    /// shows its running parts' own (the owner, 2026-12-05), and the work row then leaves that task out (APP-891).
     public func workRowShown(_ ids: [String]) {
         workRowIds = ids
         updatePictures()
     }
 
+    /// A card on screen with its rows' pictures (`keys`, Thumbnails.key of task and step); empty: it went (kb PHN-726).
+    public func rowPictures(_ row: String, _ keys: [String]) {
+        rowPictureKeys[row] = keys.isEmpty ? nil : keys
+        updatePictures()
+    }
+
     /// Asks for the pictures on screen: only while the app is unlocked and in front and the path carries pictures.
     private func updatePictures() {
+        let rows = rowPictureKeys.values.flatMap { $0 }
+        let taken = Set(rows.compactMap { $0.split(separator: "\u{1F}").first.map(String.init) })
+        if taken != tasksWithRowPictures { tasksWithRowPictures = taken }
         let l = api.link
         let bulk = l?.phase == .online && l?.bulkAllowed == true && l?.path != .publicRelay
-        thumbnails.show(!session.locked && session.front && bulk ? workRowIds : [])
+        let want = rows + workRowIds.filter { !taken.contains($0) }
+        thumbnails.show(!session.locked && session.front && bulk ? want : [])
     }
 
     /// The Mac's window closed under the preview: unlock (one prompt) and watch again.
@@ -3447,7 +3514,11 @@ public final class AppModel {
         // ended (on any device): its messages with files still on their way go too
         if lastTemporary != nil && !t.on { outgoing.dropTemporary(); dropTemporaryQuote() }
         lastTemporary = t.on ? t : nil
-        let shown = t.on ? TemporaryShown(t, sending: temporarySending) : nil
+        // a question the Mac said no longer waits is no card in it either (kb PHN-108)
+        let closed = Set(prefs.notWaiting.map(\.id))
+        var open = t
+        if !closed.isEmpty, let v = NotWaiting.strip(t.transcript, closed) { open.transcript = v }
+        let shown = t.on ? TemporaryShown(open, sending: temporarySending) : nil
         if temporary != shown { temporary = shown }
         runTemporary()
     }

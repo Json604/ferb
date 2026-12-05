@@ -18,11 +18,19 @@ public struct ChatTask: Equatable, Sendable {
     public var status: String? = nil
     public var footer: String? = nil
     public var footerLines: [String] = []
+    /// Each part's own live picture, by its step task id while its step works (FERB.app's RowPreview.watch); nil: none.
+    public var watch: [String?] = []
+    /// Per part, per step under it (`PlanPart.sub`): that step's task id while it runs and shows its own picture
+    /// (FERB.app's feederLines: once per step, under the first part that waits on it); nil: none.
+    public var subWatch: [[String?]] = []
     /// The card's colour as a whole (FERB.app's surfaceTint).
     public var tint: CardTint = .none
 
     public init(key: String, taskId: String?, headline: String, done: Int, total: Int, parts: [PlanPart],
-                status: String? = nil, footer: String? = nil, footerLines: [String] = [], tint: CardTint = .none) {
+                status: String? = nil, footer: String? = nil, footerLines: [String] = [], watch: [String?] = [],
+                subWatch: [[String?]] = [], tint: CardTint = .none) {
+        self.watch = watch
+        self.subWatch = subWatch
         self.tint = tint
         self.status = status
         self.footer = footer
@@ -374,6 +382,15 @@ public enum ChatModel {
         return out
     }
 
+    /// Code's lines without the plan's stated list of steps (the plan event's lines open with its one line ending in a
+    /// colon, "Here's the plan; I'm starting now. Reply to change anything:", then a "- " line per step), for a request
+    /// whose parts or steps already show them; every other line (estimates, what it may send, where it works) stays.
+    public static func withoutStatedSteps(_ lines: [String]) -> [String] {
+        guard let first = lines.first, first.trimmingCharacters(in: .whitespaces).hasSuffix(":"),
+              lines.count > 1, lines[1].hasPrefix("- ") else { return lines }
+        return Array(lines.dropFirst().drop { $0.hasPrefix("- ") })
+    }
+
     private static func rich(_ key: String, _ text: String, tail: [String] = [], fold: Fold = .none, keep: Bool = true) -> ChatRow {
         .rich(key: key, blocks: keep ? Present.rich(text) : Present.richNow(text), copy: text, tail: tail, fold: fold)
     }
@@ -400,7 +417,10 @@ public enum ChatModel {
             let line = first.planLine ?? first.plan
             let said = (t.card == nil ? first.direct : []) + first.receiptsShown + [line].compactMap { $0 }
             let text = said.filter { !$0.isBlank }.joined(separator: "\n\n")
-            let tail = first.planLine != nil ? first.planLines.filter { !$0.isBlank } : []
+            let stated = first.planLine != nil ? first.planLines.filter { !$0.isBlank } : []
+            // with its parts or steps shown under it, the plan's own list of steps isn't said again (FERB.app's
+            // FirstReplyView.withoutStatedSteps)
+            let tail = t.card != nil || t.checklist != nil ? withoutStatedSteps(stated) : stated
             if !text.isEmpty || !tail.isEmpty { out.append(rich("\(e):first", text, tail: tail, fold: .answer)) }
         } else if first == nil, let p = live?.streamingPlan, !p.isBlank {
             out.append(.rich(key: "\(e):first", blocks: FerbDesign.RichBlock.plain(p), copy: p, tail: [], fold: .none))
@@ -503,14 +523,29 @@ public enum ChatModel {
             p.sub = (feeders[r.row.part] ?? []).map { f in PlanPart(kind: markOf(f.line.kind), title: f.label, detail: f.line.words) }
             return p
         }
+        // FERB.app's feederLines: a step under a waiting row shows its picture while it runs or repeats (ChecklistLine.isRunning),
+        // under the first row only
+        var shownSteps = Set<String>()
+        let subWatch = c.rows.map { r -> [String?] in
+            (feeders[r.row.part] ?? []).map { f in
+                ["running", "loop"].contains(f.line.kind) && !f.stepTaskId.isEmpty && shownSteps.insert(f.step).inserted ? f.stepTaskId : nil
+            }
+        }
         // FERB.app's surfaceTint: amber while it asks, red when a part failed, blue when one was updated or paused
         let states = Set(c.rows.map(\.row.state))
         let tint: CardTint = !(live?.openQuestions ?? []).isEmpty || states.contains("asks") ? .asking
             : states.contains("failed") ? .failed
             : states.contains("paused") || states.contains("updated") ? .updated : .none
+        // FERB.app's RowPreview.watch: a row whose own step works now (starting, running, retrying, checking) and
+        // that isn't answered at once or settled shows that step's picture
+        let watch = c.rows.map { r -> String? in
+            guard let l = liveRows[r.row.part], ["starting", "running", "retrying", "checking", "working"].contains(l.kind), !r.row.direct,
+                  let step = r.row.stepTaskId, !step.isEmpty else { return nil }
+            return step
+        }
         return ChatTask(key: "\(e):card", taskId: c.taskId.isEmpty ? t.taskId : c.taskId,
                         headline: c.headline ?? planLine ?? t.taskName ?? "", done: Int(c.done), total: Int(c.total), parts: parts,
-                        status: live?.cardLine, footer: c.line, footerLines: c.linesShown, tint: tint)
+                        status: live?.cardLine, footer: c.line, footerLines: c.linesShown, watch: watch, subWatch: subWatch, tint: tint)
     }
 
     /// One part of a card as FERB.app's CardRowView shows it (kb PHN-733): by what the row shows now (`display`, the
@@ -558,6 +593,7 @@ public enum ChatModel {
             else { kind = markOf(t.status) }
             return PlanPart(kind: kind, title: s.label, detail: l?.words ?? lines[s.id]?.words)
         }
+        // one ask's steps show no picture of their own: its task's is in the work row (APP-1180), as on FERB.app
         // FERB.app's count ("1 of 2", ChecklistLine kinds): the steps done now, live while it runs (kb APP-1159), else as
         // they ended; never every step that ended, nor none while it runs
         let done = c.steps.filter { s in (liveRows[s.id]?.kind ?? c.ended[s.id]) == "done" }.count

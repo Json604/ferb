@@ -239,6 +239,149 @@ final class FileViewerShotsTests: XCTestCase {
         try notch(url, "notch--unknown-kind")
     }
 
+    // MARK: Growing out of its card
+
+    /// A chat like his: a few short messages, an answer quoting an earlier one.
+    private func chat(_ name: String, files: [URL] = []) -> NotchModel {
+        let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults("ferb-viewer-\(name)"))
+        model.onPresentationChange = { _ in }
+        model.onBackgroundChange = { _ in }
+        model.isNotchDocked = true
+        model.hasHardwareNotch = true
+        model.handleWidth = 185
+        model.cutoutHeight = 32
+        var archive = ConversationArchive()
+        let start = Date().addingTimeInterval(-600)
+        for (index, words) in ["Thanks, that's the one.", "Can you keep the receipts together?"].enumerated() {
+            let id = UUID()
+            archive.begin(id: id, request: words, sources: [], date: start.addingTimeInterval(Double(index) * 60))
+            archive.finish(id: id, answer: index == 0 ? "Anytime!" : "Done. They're all in Bills.", status: "done",
+                           artifacts: index == 1 ? files : [])
+        }
+        model.savedConversation = archive
+        return model
+    }
+
+    /// A screenshot-sized picture: a wide table of words, as the one he gave.
+    private func screenshot() -> NSImage {
+        NSImage(size: CGSize(width: 1996, height: 1482), flipped: true) { rect in
+            NSColor(white: 0.16, alpha: 1).setFill()
+            rect.fill()
+            let rows = ["Gateway and action records", "Storage", "Memory and learning", "Scheduling", "Perception"]
+            for (index, row) in rows.enumerated() {
+                let y = 120 + CGFloat(index) * 260
+                (row as NSString).draw(at: CGPoint(x: 60, y: y), withAttributes: [
+                    .font: NSFont.monospacedSystemFont(ofSize: 34, weight: .bold),
+                    .foregroundColor: NSColor(red: 0.95, green: 0.45, blue: 0.55, alpha: 1)])
+                for line in 0..<4 {
+                    NSColor(white: 0.85, alpha: 1).setFill()
+                    NSBezierPath(rect: CGRect(x: 700, y: y + CGFloat(line) * 46, width: line == 3 ? 620 : 1180,
+                                              height: 18)).fill()
+                }
+                NSColor(white: 0.35, alpha: 1).setFill()
+                NSBezierPath(rect: CGRect(x: 40, y: y + 220, width: rect.width - 80, height: 2)).fill()
+            }
+            return true
+        }
+    }
+
+    /// The notch's chat with `model` in a window off every display, drawn while `act` runs: each of `frames` (a
+    /// name and the seconds after the act it is drawn at) is the window server's picture at that moment. The box's
+    /// springs run in slow motion here (Motion.rate) so a frame lands mid-way.
+    private func frames(_ model: NotchModel, rate: Double, _ steps: [(act: () -> Void, frames: [(String, Double)])]) throws {
+        model.expand()
+        let presentation = NotchPresentation()
+        let size = CGSize(width: model.bodyWidth, height: model.cutoutHeight + model.bodyHeight)
+        let canvas = CGSize(width: size.width + 16, height: size.height + 12)
+        presentation.backdrop.frame = CGRect(origin: .zero, size: canvas)
+        let root = NotchView(model: model, presentation: presentation).environment(\.colorScheme, .dark)
+            .background(Tone.ink1)
+        let host = NSHostingView(rootView: root)
+        host.sizingOptions = []
+        host.appearance = NSAppearance(named: .darkAqua)
+        let shown = NSWindow(contentRect: CGRect(x: -20_000, y: -20_000, width: canvas.width, height: canvas.height),
+                             styleMask: .borderless, backing: .buffered, defer: false)
+        shown.appearance = NSAppearance(named: .darkAqua)
+        shown.backgroundColor = .black
+        shown.contentView = host
+        presentation.present(size: size, expanded: true, animate: false) {}
+        shown.orderFrontRegardless()
+        Motion.rate = rate
+        defer {
+            Motion.rate = 1
+            shown.orderOut(nil)
+            model.fileViewer.content?.tearDown()
+        }
+        for _ in 0..<8 {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        for step in steps {
+            let began = Date()
+            step.act()
+            for (name, at) in step.frames {
+                RunLoop.main.run(until: began.addingTimeInterval(at))
+                try writeWindow(shown, name)
+            }
+        }
+    }
+
+    /// The probe of the card showing `name` (the card the box grows out of), found as a click finds it.
+    private func card(in model: NotchModel) throws -> NSView {
+        let window = try XCTUnwrap(NSApp.windows.first { $0.frame.origin.x <= -10_000 && $0.isVisible })
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let cards = all(try XCTUnwrap(window.contentView)).compactMap { $0 as? FileViewerProbe }.filter { !$0.place }
+        return try XCTUnwrap(cards.last)
+    }
+
+    // decision: APP-1222
+    /// Owner, 2026-12-05 ("gotta fix this in app preview"; "it shoudl be smooth expanded transition with curved
+    /// borders"): a screenshot waiting in the composer of the narrowest chat opens in the same box over the chat as a
+    /// sent file, growing out of its card, and shrinks back into it; nothing pushes the chat sideways. Frames at 8% speed.
+    func testAScreenshotWaitingInTheComposerGrowsIntoTheBoxAndBack() throws {
+        let url = try png(screenshot(), "Screenshot 2026-11-10 at 10.26.41 PM.png")
+        let model = chat("composer")
+        model.availableSurfaceSize = CGSize(width: 360, height: 900)
+        model.fileViewer.reduceMotion = { false }
+        model.session.attach([url])
+        let rate = 0.08                                        // 0.34 s growing takes 4.25 s, 0.26 s shrinking 3.25 s
+        try frames(model, rate: rate, [
+            ({}, [("composer--1-waiting", 0.6)]),
+            ({ XCTAssertTrue(model.openFile(url, from: try? self.card(in: model))) },
+             [("composer--2-growing-early", 0.5), ("composer--3-growing-middle", 1.2), ("composer--4-growing-late", 2.2),
+              ("composer--5-open", 6.0)]),
+            ({ XCTAssertTrue(model.closeFileViewer()) },
+             [("composer--6-shrinking-early", 0.5), ("composer--7-shrinking-late", 1.4), ("composer--8-closed", 4.5)]),
+        ])
+    }
+
+    // decision: APP-1222
+    /// A picture in an answer of the notch's chat grows out of its card the same way.
+    func testAPictureInAnAnswerGrowsIntoTheBox() throws {
+        let url = try png(picture(CGSize(width: 1600, height: 1000)), "Lake trail.png")
+        let model = chat("answer", files: [url])
+        model.availableSurfaceSize = CGSize(width: 1400, height: 900)
+        model.fileViewer.reduceMotion = { false }
+        try frames(model, rate: 0.08, [
+            ({ XCTAssertTrue(model.openFile(url, from: try? self.card(in: model))) },
+             [("answer--1-growing-early", 0.5), ("answer--2-growing-middle", 1.3), ("answer--3-open", 6.0)]),
+        ])
+    }
+
+    // decision: APP-1222
+    /// A PDF, whose pages the window server draws: while the box grows only the stand-in shows (its first page), never
+    /// the PDF's own view at the box's full size.
+    func testAPDFInAnAnswerGrowsWithoutItsViewShowingEarly() throws {
+        let url = try pdf()
+        let model = chat("answer-pdf", files: [url])
+        model.availableSurfaceSize = CGSize(width: 1400, height: 900)
+        model.fileViewer.reduceMotion = { false }
+        try frames(model, rate: 0.08, [
+            ({ XCTAssertTrue(model.openFile(url, from: try? self.card(in: model))) },
+             [("answer-pdf--1-growing-middle", 1.2), ("answer-pdf--2-growing-late", 2.4), ("answer-pdf--3-open", 6.0)]),
+        ])
+    }
+
     // MARK: The FERB window
 
     func testAPDFOverAWindowPage() throws {

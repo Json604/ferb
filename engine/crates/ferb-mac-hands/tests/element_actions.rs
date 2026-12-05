@@ -69,8 +69,16 @@ fn spec() -> Value {
     add(
         "edit_menu",
         json!({}),
-        json!({"AXRole": "AXMenu", "AXChildren": {"els": ["mi_all"]}}),
+        json!({"AXRole": "AXMenu", "AXChildren": {"els": ["mi_all", "mi_paste"]}}),
         vec![],
+    );
+    // HAND-736: Edit > Paste, with the key equivalent cmd+V
+    add(
+        "mi_paste",
+        json!({}),
+        json!({"AXRole": "AXMenuItem", "AXTitle": "Paste", "AXEnabled": true,
+               "AXMenuItemCmdChar": "V", "AXMenuItemCmdModifiers": 0}),
+        vec!["AXPress"],
     );
     add(
         "mi_all",
@@ -212,6 +220,15 @@ struct ChatSrc {
     open: Mutex<bool>,
     apps: Arc<FakeApps>,
     raises: Arc<AtomicBool>,
+    paste: Arc<PasteMenu>,
+}
+
+/// HAND-736: how the chat app's Edit > Paste answers: its AX code when pressed, disabled, or not there at all.
+#[derive(Default)]
+struct PasteMenu {
+    code: Mutex<i32>,
+    disabled: AtomicBool,
+    missing: AtomicBool,
 }
 
 impl AxSource for ChatSrc {
@@ -228,6 +245,14 @@ impl AxSource for ChatSrc {
                 AxValue::El(self.tree.el("ctx")),
             ]);
         }
+        if FakeTree::id_of(el) == "mi_paste" {
+            if name == "AXEnabled" && self.paste.disabled.load(Ordering::SeqCst) {
+                return AxValue::Bool(false);
+            }
+            if name == "AXMenuItemCmdChar" && self.paste.missing.load(Ordering::SeqCst) {
+                return AxValue::None;
+            }
+        }
         Src(self.tree.clone()).attr(el, name)
     }
     fn actions(&self, el: &El) -> Vec<String> {
@@ -243,6 +268,13 @@ impl AxSource for ChatSrc {
                 }
             }
             ("ctx", "AXCancel") => *self.open.lock().unwrap() = false,
+            ("mi_paste", "AXPress") => {
+                let code = *self.paste.code.lock().unwrap();
+                if code != 0 {
+                    Src(self.tree.clone()).perform(el, action);
+                    return code;
+                }
+            }
             (i, "AXPress") if i.starts_with("mi_") => *self.open.lock().unwrap() = false,
             _ => {}
         }
@@ -669,6 +701,7 @@ struct Mac {
     waited: Arc<Mutex<Vec<bool>>>,
     told: Arc<Mutex<Vec<(String, Value)>>>,
     posted: Arc<Mutex<Vec<String>>>,
+    paste: Arc<PasteMenu>,
 }
 
 /// Whether the chat app's menu brings it forward (the source is inside the driver).
@@ -678,15 +711,59 @@ fn mac() -> Mac {
     mac_with(None)
 }
 
+/// The chat app's window as the window server shows it: in front at every point of it, on display 1 (L33's checks).
+struct ShownShots;
+
+impl Shots for ShownShots {
+    fn window(&self, id: i64) -> Option<Window> {
+        ChatShots.window(id)
+    }
+    fn front_window(&self, pid: i32, like: Option<Rect>, title: Option<&str>) -> Option<Window> {
+        ChatShots.front_window(pid, like, title)
+    }
+    fn on_screen(&self, id: i64) -> bool {
+        ChatShots.on_screen(id)
+    }
+    fn window_at(&self, x: f64, y: f64) -> Option<Window> {
+        ChatShots.window_at(x, y)
+    }
+    fn capture(&self, w: &Window, m: Option<u32>, p: bool) -> Result<(Vec<u8>, i64, i64)> {
+        ChatShots.capture(w, m, p)
+    }
+    fn window_on_screen(
+        &self,
+        pid: i32,
+        rect: Rect,
+        _like: Option<Rect>,
+        _title: Option<&str>,
+        _window: Option<i64>,
+    ) -> bool {
+        let (cx, cy) = (rect.0 + rect.2 / 2.0, rect.1 + rect.3 / 2.0);
+        pid == CHAT && cx >= WIN.0 && cx <= WIN.0 + WIN.2 && cy >= WIN.1 && cy <= WIN.1 + WIN.3
+    }
+    fn display_of(&self, _rect: Rect) -> Option<u32> {
+        Some(1)
+    }
+}
+
 fn mac_with(cover: Option<Arc<dyn ferb_mac_hands::driver::ForegroundCover>>) -> Mac {
+    mac_on(cover, Arc::new(ChatShots))
+}
+
+fn mac_on(
+    cover: Option<Arc<dyn ferb_mac_hands::driver::ForegroundCover>>,
+    shots: Arc<dyn Shots>,
+) -> Mac {
     let apps = Arc::new(FakeApps::new());
     let tree = Arc::new(FakeTree::from_spec(&spec(), 0.0));
     let raises = Arc::new(AtomicBool::new(false));
+    let paste = Arc::new(PasteMenu::default());
     let src = ChatSrc {
         tree: tree.clone(),
         open: Mutex::new(false),
         apps: apps.clone(),
         raises: raises.clone(),
+        paste: paste.clone(),
     };
     let src_raises = raises.clone();
     let owner_active = Arc::new(AtomicBool::new(false));
@@ -710,7 +787,7 @@ fn mac_with(cover: Option<Arc<dyn ferb_mac_hands::driver::ForegroundCover>>) -> 
         }),
         ax: Arc::new(ax),
         apps: apps.clone(),
-        shots: Arc::new(ChatShots),
+        shots,
         policy: Arc::new(Plain),
         time: Arc::new(PausedTime::default()),
     });
@@ -736,6 +813,7 @@ fn mac_with(cover: Option<Arc<dyn ferb_mac_hands::driver::ForegroundCover>>) -> 
         waited,
         told,
         posted,
+        paste,
     }
 }
 
@@ -926,6 +1004,64 @@ async fn an_elements_listed_action_is_performed_and_one_it_doesnt_list_is_refuse
         .await;
     assert!(!r.is_error, "{:?}", r.content);
     assert_eq!(m.calls().last().unwrap(), "AXPress send");
+}
+
+// ---------- L33: FERB's cursor for every act ----------
+
+/// An AX press points at the element's frame; a key, which goes to the app rather than an element, points at the
+/// window it goes to (its centre on the Mac), marked as the window's; with the window not shown in front, neither
+/// points anywhere.
+// decision: APP-588
+#[tokio::test]
+async fn an_ax_press_points_at_its_element_and_a_key_at_its_window() {
+    let m = mac_on(None, Arc::new(ShownShots));
+    let snap = m.snapshot().await;
+    let send = Mac::id(&snap["elements"], "Send");
+    let p = m
+        .tools
+        .point(
+            "mac.act",
+            &json!({"app": "Chat", "action": "press", "element": send}),
+        )
+        .await
+        .expect("a press on a shown element points");
+    assert_eq!(
+        (p.kind, p.rect, p.display, p.whole_window),
+        ("click", (10.0, 500.0, 60.0, 30.0), 1, false)
+    );
+
+    let p = m
+        .tools
+        .point(
+            "mac.act",
+            &json!({"app": "Chat", "action": "key", "text": "cmd+a"}),
+        )
+        .await
+        .expect("a key to a shown window points");
+    assert_eq!(
+        (p.kind, p.rect, p.display, p.whole_window),
+        ("press", WIN, 1, true)
+    );
+    // a key naming an element still goes to the app: the element's window
+    let p = m
+        .tools
+        .point(
+            "mac.act",
+            &json!({"app": "Chat", "action": "key", "text": "return", "element": send}),
+        )
+        .await
+        .unwrap();
+    assert_eq!((p.kind, p.rect, p.whole_window), ("press", WIN, true));
+
+    let hidden = mac();
+    let snap = hidden.snapshot().await;
+    let send = Mac::id(&snap["elements"], "Send");
+    for args in [
+        json!({"app": "Chat", "action": "press", "element": send}),
+        json!({"app": "Chat", "action": "key", "text": "cmd+a"}),
+    ] {
+        assert_eq!(hidden.tools.point("mac.act", &args).await, None, "{args}");
+    }
 }
 
 // ---------- HAND-552: the context menu ----------
@@ -1975,12 +2111,27 @@ async fn a_foreground_request_with_a_background_route_gets_that_route_first() {
         fact["use"],
         json!({"app": "Chat", "action": "press", "element": send, "mechanism": "ax"})
     );
-    // no menu item has the key; a background request; another tool: nothing
+    // decision: HAND-736: no menu item has the key: the background routes FERB has, once; the same again asks
+    let undo = json!({"app": "Chat", "action": "key", "text": "cmd+z", "mechanism": "foreground",
+                      "allow_foreground": true});
+    let fact = m.tools.background_route("mac.act", &undo).await.unwrap();
+    assert_eq!(fact["code"], "background_first");
+    assert_eq!(
+        (&fact["performed"], &fact["asked_owner"]),
+        (&json!(false), &json!(false))
+    );
+    assert!(
+        fact["detail"].as_str().unwrap().contains("mac_paste_files"),
+        "{fact}"
+    );
+    assert!(fact.get("use").is_none());
+    assert_eq!(m.tools.background_route("mac.act", &undo).await, None);
+    // an app that isn't running: its own refusal at once
+    let gone = json!({"app": "Gone", "action": "key", "text": "cmd+z", "mechanism": "foreground",
+                      "allow_foreground": true});
+    assert_eq!(m.tools.background_route("mac.act", &gone).await, None);
+    // a background request; another tool: nothing
     for (tool, args) in [
-        (
-            "mac.act",
-            json!({"app": "Chat", "action": "key", "text": "cmd+z", "mechanism": "foreground", "allow_foreground": true}),
-        ),
         (
             "mac.act",
             json!({"app": "Chat", "action": "key", "text": "cmd+a", "mechanism": "ax"}),
@@ -2000,4 +2151,368 @@ async fn a_foreground_request_with_a_background_route_gets_that_route_first() {
         before,
         "the check sends nothing"
     );
+}
+
+// ---------- HAND-736: files handed to an app by a paste ----------
+
+/// The Mac's clipboard as a stand-in: what it holds (each item's types and bytes), its change count, FERB's writes;
+/// it can hold a private item, refuse the files, or be written by someone else right after FERB's write.
+#[derive(Default)]
+struct Board {
+    state: Mutex<(i64, Vec<Vec<(String, Vec<u8>)>>, bool)>,
+    files: Mutex<Vec<Vec<String>>>,
+    refuse_files: AtomicBool,
+    intrude: AtomicBool,
+}
+
+impl Board {
+    fn holding(text: &str) -> Arc<Board> {
+        let b = Board::default();
+        *b.state.lock().unwrap() = (
+            5,
+            vec![vec![
+                ("public.utf8-plain-text".into(), text.as_bytes().to_vec()),
+                ("public.html".into(), format!("<b>{text}</b>").into_bytes()),
+            ]],
+            false,
+        );
+        Arc::new(b)
+    }
+    fn items(&self) -> Vec<Vec<(String, Vec<u8>)>> {
+        self.state.lock().unwrap().1.clone()
+    }
+}
+
+impl ferb_mac_hands::paste::FileBoard for Board {
+    fn save(&self) -> std::result::Result<ferb_mac_hands::paste::Saved, String> {
+        let s = self.state.lock().unwrap();
+        if s.2 {
+            return Ok(ferb_mac_hands::paste::Saved {
+                items: vec![],
+                private: true,
+                count: s.0,
+            });
+        }
+        Ok(ferb_mac_hands::paste::Saved {
+            items: s
+                .1
+                .iter()
+                .map(|i| {
+                    i.iter()
+                        .map(|(k, v)| (k.clone(), zeroize::Zeroizing::new(v.clone())))
+                        .collect()
+                })
+                .collect(),
+            private: false,
+            count: s.0,
+        })
+    }
+    fn put_files(&self, paths: &[String]) -> std::result::Result<i64, String> {
+        let mut s = self.state.lock().unwrap();
+        s.0 += 1;
+        s.1 = vec![];
+        s.2 = false;
+        if self.refuse_files.load(Ordering::SeqCst) {
+            return Err("the clipboard said no".into());
+        }
+        self.files.lock().unwrap().push(paths.to_vec());
+        s.1 = paths
+            .iter()
+            .map(|p| vec![("public.file-url".to_string(), p.as_bytes().to_vec())])
+            .collect();
+        let ours = s.0;
+        if self.intrude.load(Ordering::SeqCst) {
+            // the owner copies something right after FERB's write
+            s.0 += 1;
+            s.1 = vec![vec![(
+                "public.utf8-plain-text".into(),
+                b"his new copy".to_vec(),
+            )]];
+        }
+        Ok(ours)
+    }
+    fn put_back(&self, saved: &ferb_mac_hands::paste::Saved) -> std::result::Result<i64, String> {
+        let mut s = self.state.lock().unwrap();
+        s.0 += 1;
+        s.1 = saved
+            .items
+            .iter()
+            .map(|i| i.iter().map(|(k, v)| (k.clone(), v.to_vec())).collect())
+            .collect();
+        s.2 = false;
+        Ok(s.0)
+    }
+    fn change_count(&self) -> i64 {
+        self.state.lock().unwrap().0
+    }
+}
+
+/// The chat harness with a clipboard holding the owner's copy; `access` is the clipboard's access state. Every FERB
+/// write it marks is recorded.
+fn pasting(board: Arc<Board>, access: &'static str) -> (Mac, Arc<Mutex<Vec<i64>>>) {
+    let mut m = mac();
+    let marks = Arc::new(Mutex::new(vec![]));
+    let mk = marks.clone();
+    m.tools.paste = Some(Arc::new(ferb_mac_hands::paste::PasteParts {
+        board,
+        access: Arc::new(move || access.to_string()),
+        resolve: Arc::new(|p: &str, _ws: &str| {
+            std::fs::canonicalize(p)
+                .map(|r| r.to_string_lossy().into_owned())
+                .map_err(|_| format!("{p} does not exist"))
+        }),
+        on_write: Some(Arc::new(move |count: i64, _task: &str| {
+            mk.lock().unwrap().push(count)
+        })),
+    }));
+    (m, marks)
+}
+
+fn two_files() -> (tempfile::TempDir, String, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("lyrics.rtf");
+    let b = dir.path().join("notes.txt");
+    std::fs::write(&a, "{\\rtf1 invented}").unwrap();
+    std::fs::write(&b, "invented").unwrap();
+    let real = |p: &std::path::Path| {
+        std::fs::canonicalize(p)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let (a, b) = (real(&a), real(&b));
+    (dir, a, b)
+}
+
+/// Files go to the app through its Paste menu item, pressed through Accessibility while the app stays behind the
+/// owner's; the clipboard then holds exactly what it held before (every type), FERB's two writes are marked as its
+/// own, no key reaches the app and the front app is the owner's still.
+// decision: HAND-736
+#[tokio::test]
+async fn files_are_pasted_through_the_menu_and_the_clipboard_goes_back() {
+    let board = Board::holding("the owner's copy");
+    let before = board.items();
+    let (m, marks) = pasting(board.clone(), "allow");
+    let (_dir, a, b) = two_files();
+    let args = json!({"app": "Chat", "paths": [a, b, a]});
+    assert_eq!(
+        m.tools.file_paths("mac.paste_files", &args),
+        vec![
+            (a.clone(), "read"),
+            (b.clone(), "read"),
+            (a.clone(), "read")
+        ]
+    );
+    assert_eq!(
+        m.tools.locks("mac.paste_files", &args),
+        vec![format!("app:{CHAT_ID}")]
+    );
+    assert_eq!(m.tools.describe("mac.paste_files", &args).kind, "mac_input");
+    let r = m.run("mac.paste_files", args).await;
+    assert!(!r.is_error, "{:?}", r.content);
+    assert_eq!(r.content["pasted"], true);
+    assert_eq!(r.content["route"], "menu item Edit > Paste");
+    assert_eq!(r.content["files"], json!([a, b]));
+    assert_eq!(r.content["clipboard"], "put back as it was");
+    assert_eq!(
+        *board.files.lock().unwrap(),
+        vec![vec![a.clone(), b.clone()]]
+    );
+    assert_eq!(
+        board.items(),
+        before,
+        "every type of the owner's copy is back"
+    );
+    assert_eq!(*marks.lock().unwrap(), vec![6, 7]);
+    assert!(m.calls().contains(&"AXPress mi_paste".to_string()));
+    assert!(m.posted.lock().unwrap().is_empty());
+    assert_eq!(m.apps.front(), NOTES);
+}
+
+/// When the paste's outcome is unknown (the app didn't answer the press), when its Paste item is disabled, or when
+/// the clipboard refuses the files, the owner's clipboard is put back all the same, and the result says so.
+// decision: HAND-736
+#[tokio::test]
+async fn the_clipboard_goes_back_when_the_paste_fails() {
+    let (_dir, a, _) = two_files();
+    // the app didn't answer: outcome unknown, for the gateway
+    let board = Board::holding("copy one");
+    let before = board.items();
+    let (m, _) = pasting(board.clone(), "allow");
+    *m.paste.code.lock().unwrap() = ferb_mac_hands::ax::AX_CANNOT_COMPLETE;
+    let e = m
+        .tools
+        .run(
+            "mac.paste_files",
+            &json!({"app": "Chat", "paths": [a]}),
+            &ctx("t1"),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(e, HandError::NoAnswer(_)), "{e:?}");
+    assert_eq!(board.items(), before);
+    // Paste is disabled now: nothing pressed, nothing sent
+    let board = Board::holding("copy two");
+    let before = board.items();
+    let (m, _) = pasting(board.clone(), "unrestricted");
+    m.paste.disabled.store(true, Ordering::SeqCst);
+    let r = m
+        .run("mac.paste_files", json!({"app": "Chat", "paths": [a]}))
+        .await;
+    assert!(r.is_error);
+    assert_eq!(r.content["pasted"], false);
+    assert!(r.content["detail"].as_str().unwrap().contains("disabled"));
+    assert_eq!(r.content["clipboard"], "put back as it was");
+    assert!(!m.calls().contains(&"AXPress mi_paste".to_string()));
+    assert!(m.posted.lock().unwrap().is_empty());
+    assert_eq!(board.items(), before);
+    // the clipboard didn't take the files
+    let board = Board::holding("copy three");
+    let before = board.items();
+    board.refuse_files.store(true, Ordering::SeqCst);
+    let (m, _) = pasting(board.clone(), "allow");
+    let r = m
+        .run("mac.paste_files", json!({"app": "Chat", "paths": [a]}))
+        .await;
+    assert!(r.is_error && r.content["pasted"] == false);
+    assert_eq!(board.items(), before);
+}
+
+/// The owner's copy is never overwritten by FERB's put-back when he copied something during the paste; a private item
+/// (a password manager's) is never read, so it isn't put back either: the clipboard is left empty, as it says.
+// decision: HAND-736
+#[tokio::test]
+async fn a_copy_made_meanwhile_stays_and_a_private_one_is_not_put_back() {
+    let (_dir, a, _) = two_files();
+    let board = Board::holding("old copy");
+    board.intrude.store(true, Ordering::SeqCst);
+    let (m, _) = pasting(board.clone(), "allow");
+    let r = m
+        .run("mac.paste_files", json!({"app": "Chat", "paths": [a]}))
+        .await;
+    assert_eq!(r.content["pasted"], true);
+    assert!(r.content["clipboard"]
+        .as_str()
+        .unwrap()
+        .starts_with("left as it is"));
+    assert_eq!(
+        board.items(),
+        vec![vec![(
+            "public.utf8-plain-text".to_string(),
+            b"his new copy".to_vec()
+        )]]
+    );
+    let board = Board::holding("a password");
+    board.state.lock().unwrap().2 = true;
+    let (m, _) = pasting(board.clone(), "allow");
+    let r = m
+        .run("mac.paste_files", json!({"app": "Chat", "paths": [a]}))
+        .await;
+    assert_eq!(r.content["pasted"], true);
+    assert!(r.content["clipboard"]
+        .as_str()
+        .unwrap()
+        .starts_with("emptied"));
+    assert!(board.items().is_empty());
+}
+
+/// Before the clipboard is touched: a file the protection lists close (the gateway's check on the real file), a file
+/// that isn't there, a clipboard macOS would ask about (SENSE-404) and a browser (its pages take uploads) are each
+/// refused, and the clipboard keeps its copy untouched.
+// decision: HAND-736
+#[tokio::test]
+async fn closed_files_and_unasked_clipboards_are_refused_before_anything_changes() {
+    let (_dir, a, _) = two_files();
+    let board = Board::holding("kept");
+    let before = board.state.lock().unwrap().clone();
+    let (m, _) = pasting(board.clone(), "allow");
+    let mut c = ctx("t1");
+    let closed = a.clone();
+    c.path_closed = Some(ferb_core::types::PathCheck(Arc::new(
+        move |p: &std::path::Path, access: &str| {
+            (p.to_string_lossy() == closed && access == "read")
+                .then(|| "a protected folder: FERB doesn't read it".to_string())
+        },
+    )));
+    let r = m
+        .tools
+        .run("mac.paste_files", &json!({"app": "Chat", "paths": [a]}), &c)
+        .await
+        .unwrap();
+    assert!(r.is_error);
+    assert!(r.content["error"]
+        .as_str()
+        .unwrap()
+        .contains("protected folder"));
+    let r = m
+        .run(
+            "mac.paste_files",
+            json!({"app": "Chat", "paths": ["/nonexistent-ferb-test/x.rtf"]}),
+        )
+        .await;
+    assert!(r.content["error"]
+        .as_str()
+        .unwrap()
+        .contains("does not exist"));
+    let (m2, _) = pasting(board.clone(), "ask");
+    let r = m2
+        .run("mac.paste_files", json!({"app": "Chat", "paths": [a]}))
+        .await;
+    assert_eq!(r.content["error"], ferb_mac_hands::paste::CANT_KEEP);
+    m.apps.browser.store(true, Ordering::SeqCst);
+    let r = m
+        .run("mac.paste_files", json!({"app": "Chat", "paths": [a]}))
+        .await;
+    assert!(r.content["error"]
+        .as_str()
+        .unwrap()
+        .contains("browser_act action upload"));
+    assert_eq!(*board.state.lock().unwrap(), before);
+    assert!(board.files.lock().unwrap().is_empty());
+    assert!(!m.calls().contains(&"AXPress mi_paste".to_string()));
+}
+
+/// An app with no Paste item FERB can press gets ⌘V sent to its process, unless its record says it comes to the front
+/// on FERB's keys: then nothing is sent and the result says why.
+// decision: HAND-736
+#[tokio::test]
+async fn without_a_paste_item_the_key_goes_to_the_process_unless_the_app_comes_forward() {
+    let (_dir, a, _) = two_files();
+    let board = Board::holding("copy");
+    let before = board.items();
+    let (m, _) = pasting(board.clone(), "allow");
+    m.paste.missing.store(true, Ordering::SeqCst);
+    let r = m
+        .run("mac.paste_files", json!({"app": "Chat", "paths": [a]}))
+        .await;
+    assert_eq!(r.content["route"], "⌘V to the app", "{:?}", r.content);
+    assert_eq!(board.items(), before);
+    m.driver
+        .profiles
+        .record(CHAT_ID, RAW_INPUT_BACKGROUND, false);
+    let r = m
+        .run("mac.paste_files", json!({"app": "Chat", "paths": [a]}))
+        .await;
+    assert_eq!(r.content["pasted"], false);
+    assert!(r.content["detail"]
+        .as_str()
+        .unwrap()
+        .contains("comes to the front"));
+    assert_eq!(board.items(), before);
+}
+
+/// A paste stopped part-way (the call dropped) still puts the owner's clipboard back: the guard does it when dropped.
+// decision: HAND-736
+#[test]
+fn a_dropped_paste_puts_the_clipboard_back() {
+    use ferb_mac_hands::paste::{FileBoard, Restore};
+    let board = Board::holding("kept");
+    let before = board.items();
+    let saved = board.save().unwrap();
+    let mut guard = Restore::new(board.clone(), saved, None, "t1");
+    let count = board.put_files(&["/tmp/x".into()]).unwrap();
+    guard.wrote(count);
+    assert_ne!(board.items(), before);
+    drop(guard);
+    assert_eq!(board.items(), before);
 }

@@ -462,8 +462,10 @@ class LabCompareShotsTest {
         val rows = listOf(ChatRow.Owner("o1", "What does the back room look like?", emptyList(), null), ChatRow.Answer("o1:answer", answer))
         compose.setContent { Frame(noon, base.copy(rows = rows)) }
         compose.waitUntil(5_000) { vm.shownPictures.value.containsKey("pic-a1") }
-        // the one the Mac no longer holds is not drawn, and no words stand in for it
+        // the one the Mac no longer holds is its place with FERB.app's line (the owner, 2026-12-05)
+        compose.waitUntil(5_000) { "pic-gone" in vm.picturesGone.value }
         org.junit.Assert.assertFalse(vm.shownPictures.value.containsKey("pic-gone"))
+        compose.onNodeWithText("This picture is no longer available.").assertExists()
         shoot("answer-pictures-noon")
         ParityPictures.save(compose, "re.given.phone--in-ferb’s-answer")
     }

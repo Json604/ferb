@@ -216,13 +216,13 @@ class ShownTest {
         assertEquals("1 paused task · 1 kept going", com.ferb.design.components.WorkWords.of(0, 1, 1).text)
     }
 
-    // decision: PHN-726
+    // decision: PHN-726, APP-1225
     @Test
     fun the_pictures_come_at_their_pace_for_at_most_four_and_stop_when_they_go() {
         val phone = FakePhone()
         val pics = Thumbnails(CoroutineScope(Dispatchers.Main), phone, decode = { androidx.compose.ui.graphics.ImageBitmap(2, 2) })
-        pics.show(listOf("t1", "t2", "t3", "t4", "t5"))
-        assertEquals(listOf("thumbnail:t1:2000", "thumbnail:t2:2000", "thumbnail:t3:2000", "thumbnail:t4:2000"),
+        pics.show(listOf("t1", "t2", Thumbnails.key("t3", "t3.s1"), "t4", "t5"))
+        assertEquals(listOf("thumbnail:t1:2000", "thumbnail:t2:2000", "step-thumbnail:t3:t3.s1:2000", "thumbnail:t4:2000"),
             phone.calls.filter { it.contains("thumbnail") })
         phone.thumbnails["t1"]!!.frame(PreviewFrame(byteArrayOf(1, 2, 3), 1, "working", null, true, false, false, null))
         assertEquals(setOf("t1"), pics.pictures.value.keys)
@@ -258,13 +258,10 @@ class ShownTest {
         assertTrue(rows.filterIsInstance<ChatRow.Answer>().any { it.ui.sites == listOf("developer.chrome.com") })
     }
 
-    /**
-     * A request's slip shows no live picture, its parts none either: the work row has the circle of every running task,
-     * the one whose slip is on screen too (the owner, 2026-12-04).
-     */
-    // decision: APP-1180
+    /** A running part shows its own step's picture; the work row then leaves that task's circle out (APP-891). */
+    // decision: PHN-726, APP-1225
     @Test
-    fun a_running_part_shows_no_picture_and_the_work_row_has_its_tasks_circle() {
+    fun a_running_part_shows_its_steps_picture_and_the_work_row_leaves_its_circle_out() {
         val card = mapOf("request_id" to "r1", "task_id" to "t-1", "total" to 2.0,
             "rows" to listOf(mapOf("part" to "a", "label" to "Review source materials", "state" to "working", "step" to "s1", "step_task_id" to "t-1.s1"),
                 mapOf("part" to "b", "label" to "Write the summary", "state" to "working", "step" to "s2", "step_task_id" to "t-1.s2")))
@@ -275,18 +272,11 @@ class ShownTest {
             com.ferb.mobile.LiveRow("a", "retrying", "Trying again (attempt 2) · reading", true, null),
             com.ferb.mobile.LiveRow("b", "waiting", "Waiting for Review source materials", false, null)), cardLine = "0 of 2 done · 1 running · 1 waiting")))
         val t = ChatModel.rows(live).filterIsInstance<ChatRow.Task>().single()
+        assertEquals(listOf("t-1.s1", null), t.watch)
         assertEquals("0 of 2 done · 1 running · 1 waiting", t.status)
-        assertEquals(listOf(com.ferb.design.components.MarkKind.RUNNING, com.ferb.design.components.MarkKind.WAITING), t.parts.map { it.kind })
-        // the task whose slip the chat shows is in the work row, and its circle is the one picture asked for
-        val r = RunningModel.of(live)!!
-        assertEquals(listOf("t-1"), r.tasks.mapNotNull { it.taskId })
-        val phone = FakePhone()
-        val vm = vm(phone, Session { 0L }.also { it.unlocked(); it.foreground(true) })
-        vm.workRowShown(r.tasks.mapNotNull { it.taskId })
-        assertEquals(listOf("thumbnail:t-1:2000"), phone.calls.filter { it.contains("thumbnail") })
     }
 
-    private fun vm(phone: FakePhone, session: Session = Session { 0L }) = FerbViewModel(phone, session, Prefs(androidx.test.core.app.ApplicationProvider.getApplicationContext()), { true }, null,
+    private fun vm(phone: FakePhone) = FerbViewModel(phone, Session { 0L }, Prefs(androidx.test.core.app.ApplicationProvider.getApplicationContext()), { true }, null,
         androidx.lifecycle.SavedStateHandle(), com.ferb.app.model.LocalFiles(java.nio.file.Files.createTempDirectory("ferb-shown").toFile()) { null }, account = testAccount())
 
     /** Every live picture follows his switch, the small circles and the short view alike (owner 2026-11-23). */
@@ -298,10 +288,14 @@ class ShownTest {
         vm.thumbnails.show(listOf("t-1"))
         phone.thumbnails["t-1"]?.frame(PreviewFrame(byteArrayOf(1), 1, "working", null, true, false, false, null))
         assertFalse("a small picture on screen doesn't force the block", vm.mustSecure.value)
-        vm.showTask("t-1")
-        assertFalse("a task's short view follows the switch too (PHN-810)", vm.mustSecure.value)
+        vm.showTask("t-1", "t-1.s1")
+        assertFalse("a step's short view follows the switch too (PHN-810)", vm.mustSecure.value)
         vm.show(null)
         assertFalse(vm.mustSecure.value)
+        vm.rowPictures("card", listOf(com.ferb.app.model.Thumbnails.key("t-1", "t-1.s1")))
+        assertEquals(setOf("t-1"), vm.tasksWithRowPictures.value)
+        vm.rowPictures("card", emptyList())
+        assertTrue(vm.tasksWithRowPictures.value.isEmpty())
     }
 
     /** FERB.app's CollapsePolicy on the phone: an answer past the chat's height to half of it; a row past 8 lines to 3. */

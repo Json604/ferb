@@ -547,8 +547,14 @@ struct ChatView: View {
     @State private var pull = HoldPullState()
     /// VoiceOver can't feel for a pull: it keeps the way to earlier days as a row at today's top.
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    /// Where each thing he can open sits, so the chat's viewer grows out of the one he tapped (the owner, 2026-12-05).
+    @State private var origins = ViewerOrigins()
 
     var body: some View {
+        page.environment(\.viewerOrigins, origins)
+    }
+
+    @ViewBuilder private var page: some View {
         VStack(spacing: 0) {
             TopBar(chosen: .chat, waiting: waiting, onTab: { model.choose($0) }, onProfile: { model.show(.profile) },
                    temporary: temporaryToggle(model))
@@ -644,7 +650,7 @@ struct ChatView: View {
                               toEnd: model.chatToEnd, reveal: reveal(rows),
                               // the toasts take room of their own at the end: the last rows rise above them (kb APP-1152)
                               room: model.ui.alerts.isEmpty && model.ui.note == nil ? 0 : toastHeight,
-                              pull: (pull, L.s("older_available")),
+                              pull: (pull, L.s("older_available"), L.s("older_hold"), L.s("older_let_go")),
                               jump: { s in
                                   let jump = ChatJump.of(atEnd: s.atEnd, unseen: s.unseen, shownDay: shownDay(s), endDay: endDay, earlier: earlier)
                                   if jump == .none { return nil }
@@ -764,6 +770,7 @@ struct ChatView: View {
 struct ChatRowView: View {
     @Bindable var model: AppModel
     let row: ChatRow
+    @Environment(\.viewerOrigins) private var origins
     /// The chat's today and whether older pages are on their way, handed in: a row never reads the model's whole state.
     var today: Int
     var olderLoading: Bool
@@ -852,8 +859,9 @@ struct ChatRowView: View {
                     // a tap on any of them opens it in the chat's viewer (the owner, 2026-12-05)
                     SentThingsBubble(GivenPart.words(text, without: given), things: files.map { sentThing($0) },
                                      pieces: given.map { givenPiece($0) }, quote: quote,
-                                     onThing: { i in if let v = viewing(files[i]) { model.view(v) } },
-                                     onPiece: { i in model.view(Self.viewing(given[i], in: text)) })
+                                     onThing: { i in if let v = viewing(files[i]) { origins?.tap("sent:\(row.key):\(i)"); model.view(v) } },
+                                     onPiece: { i in origins?.tap("sent:\(row.key):piece:\(i)"); model.view(Self.viewing(given[i], in: text)) },
+                                     thingOrigin: { i in "sent:\(row.key):\(i)" }, pieceOrigin: { i in "sent:\(row.key):piece:\(i)" })
                         .task(id: files) { model.askGiven(files) }
                         .task(id: urls) { model.askLinkPages(urls) }
                 }
@@ -955,10 +963,14 @@ struct ChatRowView: View {
     }
 }
 
-/// One request as one slip (the redesign's re.phone.request, re.phone.parts; kb APP-1161): its name, where it stands,
-/// its parts or its live line, what it came to, the sites and the small lines at its foot. No live picture on it: every
-/// running task's is in the work row under the chat (APP-1180); a tap on a part opens its task's short view (Watch live
-/// and Stop are there).
+/// One request as one slip (the redesign's re.phone.request, re.phone.parts; kb APP-1161): FERB's acknowledgement at its
+/// top for the request's whole life (the owner, 2026-12-05: "where did the ack res go??? it just vanished right after
+/// this plan came - IT SHOULDNT"), its parts or its live line, what it came to, the sites and the small lines at its foot.
+/// A request in parts has each running part's own live picture again (the owner, 2026-12-05: "didnt i had a per row live
+/// preview for tasks in multi step things???"; PHN-726, PHN-731), asked for while it shows (FERB.app's RowPreview, the
+/// work row's own rules: unlocked, in front, not on the shared relay), and the work row then leaves its task out
+/// (APP-891); one ask's picture stays in the work row (APP-1180). A part's picture opens its step's short view, a running
+/// part its task's (Watch live and Stop are there).
 struct SlipView: View {
     @Bindable var model: AppModel
     let slip: SlipRow
@@ -968,6 +980,11 @@ struct SlipView: View {
 
     var body: some View {
         let t = slip.anyTask
+        let live: Bool = { switch slip.state { case .working, .asks, .paused: return true; default: return false } }()
+        // each running part's own live picture (kb PHN-726), and each running step's under a waiting part (APP-895)
+        let keys = live ? (slip.task.flatMap { c in c.taskId.map { task in c.watch.map { $0.map { Thumbnails.key(task, $0) } } } }) ?? [] : []
+        let subKeys = live ? (slip.task.flatMap { c in c.taskId.map { task in c.subWatch.map { $0.map { $0.map { Thumbnails.key(task, $0) } } } } }) ?? [] : []
+        let wanted = keys.compactMap { $0 } + subKeys.flatMap { $0.compactMap { $0 } }
         // the answer's sites once it came, else the ones reached so far while it works (e3 §9e)
         let answered = slip.outcome.flatMap { row -> [String] in if case .answer(_, let a) = row { return a.sites } else { return [] } }
         let sites = answered.isEmpty ? slip.request.sites : answered
@@ -983,10 +1000,21 @@ struct SlipView: View {
         PhoneSlip(slip.request.title.isEmpty ? (t?.headline ?? "") : slip.request.title, state: slip.state, words: Self.words,
                   hasParts: slip.task != nil,
                   partsNotDone: slip.state == .done && slip.task != nil && done < parts.count ? (done, parts.count) : nil,
-                  hasFoot: !sites.isEmpty || !slip.foot.isEmpty || trailId != nil) {
+                  hasFoot: !sites.isEmpty || !slip.foot.isEmpty || trailId != nil,
+                  lead: slip.lead.map { row in
+                      AnyView(ChatRowView(model: model, row: row, today: today, olderLoading: false, reply: replies[row.key], lit: quoteLit == row.key))
+                  },
+                  partsTint: slip.task?.tint ?? .none) {
             if let c = slip.task {
                 PhonePartsList(parts: c.parts, cooled: { if case .paused = slip.state { return true } else { return false } }(),
-                               onPart: { _ in model.showTask(c.taskId) },
+                               watching: keys.map { $0 != nil }, pictures: keys.map { $0.flatMap { model.thumbnails.pictures[$0] } },
+                               subWatching: subKeys.map { $0.map { $0 != nil } },
+                               subPictures: subKeys.map { $0.map { $0.flatMap { model.thumbnails.pictures[$0] } } },
+                               onPicture: { i in if i < c.watch.count { model.showTask(c.taskId, worker: c.watch[i]) } },
+                               onPart: { _ in model.showTask(c.taskId, worker: nil) },
+                               onSubPicture: { i, j in
+                                   if i < c.subWatch.count, j < c.subWatch[i].count { model.showTask(c.taskId, worker: c.subWatch[i][j]) }
+                               },
                                more: L.s("show_more"), less: L.s("show_less"),
                                doneFold: { n, titles in L.s("slip_done_fold", n, titles) })
             }
@@ -1011,6 +1039,9 @@ struct SlipView: View {
             if let trailId { SlipHowItWent(L.s("trail_title")) { model.showTrail(trailId) } }
         }
         .environment(\.inSlip, true)
+        .onAppear { model.rowPictures(slip.request.entry, wanted) }
+        .onChange(of: wanted) { _, now in model.rowPictures(slip.request.entry, now) }
+        .onDisappear { model.rowPictures(slip.request.entry, []) }
     }
 
     /// The slip's words from the catalog.
@@ -1051,6 +1082,7 @@ struct TaskSlip: View {
 /// fetches it (by the task and its place, never by a path read in the chat; PHN-535); the row says how far it got.
 struct TaskFileRow: View {
     @Bindable var model: AppModel
+    @Environment(\.viewerOrigins) private var origins
     let line: CardLine
     let taskId: String
     let index: Int
@@ -1067,8 +1099,13 @@ struct TaskFileRow: View {
         // "Paused. Tap to go on": its first word in soft blue (phonechat.answers)
         let paused = L.s("tr_card_paused")
         let cut = paused.firstIndex(of: ".") ?? paused.endIndex
+        let from = "task-file:\(taskId):\(index)"
         TaskFileLine(name: line.title, state: state, pausedWords: (String(paused[..<cut]), String(paused[cut...])))
-            .pressable({ model.view(.taskFile(taskId: taskId, index: index, name: line.title, detail: line.detail)) }, label: line.title)
+            .viewerOrigin(from, radius: PhoneRadius.chip)
+            .pressable({
+                origins?.tap(from)
+                model.view(.taskFile(taskId: taskId, index: index, name: line.title, detail: line.detail))
+            }, label: line.title)
     }
 
     /// "1.1 of 2.5 MB": what came of the whole, the unit said once (phonechat.answers).
@@ -1361,6 +1398,7 @@ struct MacNeedCard: View {
 struct WithFilesRow: View {
     @Bindable var model: AppModel
     let m: Sending
+    @Environment(\.viewerOrigins) private var origins
 
     var body: some View {
         // not sent, for whatever reason, in the lab's amber (re.phone.given, Files not sent)
@@ -1408,8 +1446,10 @@ struct WithFilesRow: View {
                             // the phone's own copy opens in the chat's viewer (the owner, 2026-12-05)
                             onFile: { i in
                                 let c = m.chips[i]
+                                origins?.tap("sending:\(m.id):\(i)")
                                 model.view(.held(path: c.path, name: c.name, size: c.size))
-                            })
+                            },
+                            fileOrigin: { i in "sending:\(m.id):\(i)" })
             .accessibilityIdentifier("sending")
     }
 }
@@ -1534,16 +1574,19 @@ struct AlertToastView: View {
 }
 
 /// The work row above the message box (kb PHN-725; FERB.app ChatBody.swift WorkRowView): "1 active task" (no time), the
-/// round live pictures of the first two tasks, "+N", "View tasks": every running task has its circle here, its slip in
-/// the chat none (APP-1180). A picture opens the task's short view. Its pictures are asked for only while it is on
-/// screen (the model adds the rest: unlocked, in front, not on the shared relay).
+/// round live pictures of the first two tasks, "+N", "View tasks": a task whose parts show their own pictures in its slip
+/// on screen has no circle here (APP-891: a picture shows once); one ask's slip has none, so its circle is here
+/// (APP-1180). A picture opens the task's short view. Its pictures are asked for only while it is on screen (the model
+/// adds the rest: unlocked, in front, not on the shared relay).
 struct WorkRowFor: View {
     @Bindable var model: AppModel
     let r: RunningUi
     var body: some View {
-        let ids = Array(r.tasks.compactMap(\.taskId).prefix(2))
+        // a task whose card rows show their own pictures has no circle here (APP-891: a picture shows once)
+        let shown = r.tasks.filter { $0.taskId.map { !model.tasksWithRowPictures.contains($0) } ?? true }
+        let ids = Array(shown.compactMap(\.taskId).prefix(2))
         ActiveWorkRow(words: r.words, running: r.running,
-                tasks: r.tasks.map { t in WorkTask(id: t.entry, title: t.title, line: t.line, waiting: t.waiting, paused: t.paused,
+                tasks: shown.map { t in WorkTask(id: t.entry, title: t.title, line: t.line, waiting: t.waiting, paused: t.paused,
                                                     picture: t.taskId.flatMap { model.thumbnails.pictures[$0] }) },
                 viewTasks: L.s("work_view_tasks"),
                 onPicture: { w in model.showTask(r.tasks.first { $0.entry == w.id }?.taskId) },
@@ -1694,6 +1737,7 @@ struct AnswerRow: View {
     @Bindable var model: AppModel
     let key: String
     let a: AnswerUi
+    @Environment(\.viewerOrigins) private var origins
     @State private var details = false
     @Environment(\.openURL) private var openURL
     /// In a slip the sites are at its foot, and the cards sit straight on it.
@@ -1722,16 +1766,24 @@ struct AnswerRow: View {
                         if details { RichBlocksView(a.details, look: .onBlack, key: key + ":full").transition(.arrive) }
                     }
                     // the pictures FERB shows, under its words (e3 §10c, the redesign's re.given.phone "In FERB’s
-                    // answer"): only those the Mac still holds; a picture of a window on the Mac stays out of screenshots
+                    // answer"): those the Mac still holds; one it no longer holds is its place with FERB.app's line
+                    // (ORCH-807), one that can't come here (the shared relay) is not drawn; a picture of a window on the
+                    // Mac stays out of screenshots
                     ForEach(a.pictures) { p in
                         if let data = model.answerPictures[p.id] {
-                            // a tap opens it in the chat's viewer, zoomable (the owner, 2026-12-05)
-                            let open = { (id: String) in model.view(.picture(id: id, name: p.name, window: p.window)) }
-                            if p.window {
-                                AnswerPictures([(p.id, data, p.name)], onTap: open).screenshotShielded()
-                            } else {
-                                AnswerPictures([(p.id, data, p.name)], onTap: open)
+                            // a tap opens it in the chat's viewer, zoomable, grown out of it (the owner, 2026-12-05)
+                            let from = "answer-picture:\(p.id)"
+                            let open = { (id: String) in
+                                origins?.tap(from)
+                                model.view(.picture(id: id, name: p.name, window: p.window))
                             }
+                            if p.window {
+                                AnswerPictures([(p.id, data, p.name)], onTap: open).viewerOrigin(from, radius: PhoneRadius.chip).screenshotShielded()
+                            } else {
+                                AnswerPictures([(p.id, data, p.name)], onTap: open).viewerOrigin(from, radius: PhoneRadius.chip)
+                            }
+                        } else if model.picturesGone.contains(p.id) {
+                            PictureGone().accessibilityIdentifier("picture-gone:\(p.id)")
                         }
                     }
                 }

@@ -104,6 +104,8 @@ public protocol PhoneApi: AnyObject {
     func watchLive(taskId: String, sink: PreviewSink) async -> Outcome<Live>
     /// The work row's small live picture (kb PHN-725): the same preview at most every `everyMs` (never under 2 s).
     func watchThumbnail(taskId: String, everyMs: UInt64, sink: PreviewSink) async -> Outcome<Live>
+    /// A card row's own small live picture (kb PHN-726; FERB.app's RowPreview): one step's preview (`worker`).
+    func watchStepThumbnail(taskId: String, worker: String, everyMs: UInt64, sink: PreviewSink) async -> Outcome<Live>
 
     func settings() async -> Outcome<[SettingValue]>
     func setSetting(key: String, valueJson: String, signer: Signer) async -> Outcome<String>
@@ -298,6 +300,12 @@ public final class LibraryPhone: PhoneApi {
     public func watchThumbnail(taskId: String, everyMs: UInt64, sink: PreviewSink) async -> Outcome<Live> {
         await phone.call { m in
             let p = try m.watchThumbnail(taskId: taskId, everyMs: everyMs, sink: sink)
+            return Live { p.stop() }
+        }
+    }
+    public func watchStepThumbnail(taskId: String, worker: String, everyMs: UInt64, sink: PreviewSink) async -> Outcome<Live> {
+        await phone.call { m in
+            let p = try m.watchStepThumbnail(taskId: taskId, worker: worker, everyMs: everyMs, sink: sink)
             return Live { p.stop() }
         }
     }

@@ -165,7 +165,7 @@ public final class QuestionAlerts {
 /// lives in [Prefs.announced] (ids only); what is on show now is kept here.
 @MainActor
 public final class NotificationPlanner {
-    private let prefs: Prefs
+    fileprivate let prefs: Prefs
     /// Questions on show now (re-planned when the phone locks or unlocks: FERB's checks change their words then).
     public private(set) var posted: [String: Question] = [:]
     /// What had finished when this process started is not news (questions are: each waiting one is posted once).
@@ -573,9 +573,15 @@ public final class Notifier {
     /// Looks at what waits now (a change of the Mac's status or the chat, the app's own state, or a test).
     @discardableResult
     public func lookNow() async -> [NotificationAction] {
-        let status = await api.lastStatus()
         var view: TranscriptView?
         if !session.locked, case .ok(let v?) = await api.transcript() { view = v }
+        // a question the Mac said no longer waits gets no notification (kb PHN-108, NotWaiting)
+        let last = await api.lastStatus()
+        let still = NotWaiting.still(planner.prefs.notWaiting, view?.questions, last)
+        if view != nil { planner.prefs.notWaiting = still }
+        let closed = Set(still.map(\.id))
+        let status = NotWaiting.strip(last, closed)
+        view = NotWaiting.strip(view, closed)
         let a = planner.look(status: status, view: view, front: session.front, unlocked: !session.locked, lockedNow: lockedNow())
         if !a.isEmpty { deliver(a) }
         return a
@@ -599,11 +605,14 @@ public final class Notifier {
         var status = await api.lastStatus()
         if status == nil, case .ok(let s) = await api.status() { status = s }
         var fromChat: [Question] = []
-        if case .ok(let view?) = await api.transcript(),
-           let item = view.questions.first(where: { $0.approvalId == approvalId && $0.open }) {
-            fromChat = [Questions.parse(item)]
+        var chat: TranscriptView?
+        if case .ok(let view?) = await api.transcript() {
+            chat = view
+            if let item = view.questions.first(where: { $0.approvalId == approvalId && $0.open }) { fromChat = [Questions.parse(item)] }
         }
-        let q = Questions.merged(fromChat, status).first { $0.approvalId == approvalId }
+        // one the Mac already said no longer waits is not answered again (kb PHN-108)
+        let closed = NotWaiting.still(planner.prefs.notWaiting, chat?.questions, status).contains { $0.id == approvalId }
+        let q = closed ? nil : Questions.merged(fromChat, status).first { $0.approvalId == approvalId }
         let result: NotificationAction?
         if let q, !q.hidden {
             // a button is only on a routine question; one that needs the phone's proof is answered in the app
@@ -619,6 +628,10 @@ public final class Notifier {
                 if let input {
                     switch await api.answer(approvalId, input, signer: nil) {
                     case .ok:
+                        result = planner.answered(approvalId, problem: nil, needsApp: false)
+                    case .failed(let e) where e.linkCode == NotWaiting.code:
+                        // the Mac says it no longer waits: its notification goes and it stays closed (kb PHN-108)
+                        planner.prefs.notWaiting = NotWaiting.close(planner.prefs.notWaiting, approvalId, chat?.questions)
                         result = planner.answered(approvalId, problem: nil, needsApp: false)
                     case .failed(let e):
                         if case .NeedsUnlock = e, case .untilBack = input {

@@ -120,6 +120,54 @@ final class ViewerTests: XCTestCase {
         XCTAssertTrue(phone.calls.filter { $0.hasPrefix("fetch:") }.isEmpty, "nothing here is fetched")
     }
 
+    // A picture FERB showed that the Mac no longer holds (it lives in the daemon's memory only, ORCH-807; a restart loses
+    // it): its place with FERB.app's own line, as the Mac draws it (the owner, 2026-12-05: "on phone there is no error
+    // message like this, shouldnt there be???"). Android's ViewerTest, the same.
+    // decision: ORCH-807
+    // decision: PHN-894, PHN-896
+    func testAPictureTheMacNoLongerHoldsSaysSoWhereItWas() async {
+        let m = rig.model()
+        await m.askPictures(["pic-gone"])?.value
+        XCTAssertTrue(phone.calls.contains("picture:pic-gone"))
+        XCTAssertTrue(m.picturesGone.contains("pic-gone"))
+        XCTAssertNil(m.answerPictures["pic-gone"])
+        XCTAssertEqual(L.s("answer_picture_gone"), "This picture is no longer available.")
+        var ui = AnswerUi(bubble: true, blocks: Present.richNow("Here is the back room."),
+                          copy: "", note: nil, lines: [], details: [], sites: [], above: [], below: [], pages: [], files: [], statusWords: nil)
+        ui.pictures = [PictureShown(id: "pic-gone", name: "The back room", window: false)]
+        AppSnapshot.assert(ChatRowView(model: m, row: .answer(key: "a1:answer", ui: ui), today: 0, olderLoading: false)
+                            .padding(16).frame(width: 390).background(Color(white: 0.85)),
+                           size: nil, path: "app/viewer/answer-picture-gone.png")
+    }
+
+    // The owner, 2026-12-05: "i didnt wanted an abrupt open ... it shoudl be smooth expanded transition with curved
+    // borders": half way out of the tile he tapped, the box is between the tile and the whole box, its corners between
+    // the tile's and the box's, what it shows fading in.
+    // decision: PHN-894, APP-1227
+    func testTheBoxHalfWayOutOfItsTile() throws {
+        let size = CGSize(width: 390, height: 700)
+        let tile = CGRect(x: 134, y: 440, width: 240, height: 160)
+        let image = try XCTUnwrap(UIImage(data: Self.png()))
+        func frame(_ p: CGFloat) -> some View {
+            ZStack {
+                Color(white: 0.2)
+                ViewerBox(shown: ViewerShown(name: "Venue.png", detail: "1.2 MB", body: .picture(image)), drag: .constant(0))
+                    .modifier(Growing(p: p, from: tile, fromRadius: PhoneRadius.chip, drag: 0, size: size, reduce: false))
+            }
+            .frame(width: size.width, height: size.height)
+        }
+        AppSnapshot.assert(frame(0.5), size: size, path: "app/viewer/viewer-opening.png")
+    }
+
+    func testViewerOriginsGiveTheTappedThingOnce() {
+        let o = ViewerOrigins()
+        XCTAssertNil(o.take())
+        o.tap("sent:m1:0")
+        XCTAssertEqual(o.take(), "sent:m1:0")
+        XCTAssertNil(o.take(), "the viewer takes it once")
+        XCTAssertNil(o.frame("sent:m1:0"), "a thing never laid out has no place")
+    }
+
     // decision: PHN-15, PHN-515
     func testTheLockClosesTheViewer() async {
         let m = rig.model()

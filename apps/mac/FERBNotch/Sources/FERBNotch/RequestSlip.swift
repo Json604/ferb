@@ -75,14 +75,21 @@ extension NotchModel {
 
     /// The whole slip's colour, as the request's card had before the redesign (APP-621, APP-1188): amber while it waits
     /// for the owner, red for a request that failed as a whole, the owner's blue while paused or once updated, neutral
-    /// otherwise.
-    func slipTint(_ mark: SlipMark) -> CardTint {
+    /// otherwise. A request in parts takes its parts' colour as its card did before the redesign (TurnCardView's
+    /// surfaceTint): amber while a part asks him, red once a part couldn't be done, blue while a part is paused or once one
+    /// was updated (the owner, 2026-12-05: "those red or other color indicators as in our original??? i liked that").
+    func slipTint(_ mark: SlipMark, card: TurnCard? = nil) -> CardTint {
         switch mark {
         case .asks, .word("Waiting for you", _): return .asks
         case .failed: return .failed
         case .blue: return .paused
-        default: return .none
+        default: break
         }
+        let states = Set((card?.rows ?? []).map(\.state))
+        if states.contains("asks") { return .asks }
+        if states.contains("failed") { return .failed }
+        if !states.isDisjoint(with: ["paused", "updated"]) { return .paused }
+        return .none
     }
 
     /// How far a request in parts or steps has got while it works, at the card's bottom as before the redesign
@@ -225,14 +232,6 @@ struct RequestSlip: View {
     // 2026-12-05, "if there was a show more why is this new needed??".
     var body: some View { slip }
 
-    /// The slip's own words say nothing of what it is doing or came to: no parts, no step at work, no answer in it (one
-    /// answered below, none yet, or an empty one). Its acknowledgement says it then (FirstReplyView's `plan`).
-    private func saysNothing(stepLinesShown: Bool, checklistKey: String) -> Bool {
-        guard turn.card == nil, !stepLinesShown, !model.expandedText.isOpen(checklistKey) else { return false }
-        let answer = turn.visibleAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
-        return answeredBelow || answer.isEmpty
-    }
-
     /// A request that ended with no answer at all (stopped, or not finished): how it ended, in the task list's words,
     /// since the slip has no state words of its own (APP-1188) and a stopped one no colour (ORCH-613).
     private var endedWithoutAnswer: String? {
@@ -250,15 +249,13 @@ struct RequestSlip: View {
     }
 
     /// Whether the slip's step lines are drawn with a step waiting for him, which shows its question's reason.
-    private func stepLineSaysReason(stepsEnded: Bool, checklistKey: String) -> Bool {
-        guard let checklist = turn.checklist, turn.card == nil, !stepsEnded,
-              !model.expandedText.isOpen(checklistKey) else { return false }
+    private func stepLineSaysReason(stepsEnded: Bool) -> Bool {
+        guard let checklist = turn.checklist, turn.card == nil, !stepsEnded else { return false }
         return StepChecklistView.lines(checklist, live: true, model: model).contains { $0.kind == .needsYou }
     }
 
     private var slip: some View {
         let mark = model.slipMark(turn)
-        let checklistKey = ExpansionState.key(turn: turn.id, item: "checklist")
         let stepsEnded = turn.card == nil && turn.checklist.map { list in
             list.finished || !model.slipLive(turn) && !["working", "needs_user"].contains(turn.status)
         } == true
@@ -269,9 +266,11 @@ struct RequestSlip: View {
         // (a message FERB hasn't had yet waits in his bubble instead: "Sends when FERB is back")
         let waitsForFERB = model.slipLive(turn) && model.connectionTroubleLine != nil
             && !model.sendingTurns.contains(turn.id)
-        let stepLinesShown = turn.checklist != nil && turn.card == nil && !stepsEnded && !model.expandedText.isOpen(checklistKey)
-        let plan = saysNothing(stepLinesShown: stepLinesShown, checklistKey: checklistKey)
-        return SlipCard(title: NotchModel.slipTitle(turn), tint: model.slipTint(mark), progress: model.slipProgress(turn)) {
+        let stepLinesShown = turn.checklist != nil && turn.card == nil && !stepsEnded
+        return SlipCard(title: NotchModel.slipTitle(turn), tint: model.slipTint(mark, card: turn.card), progress: model.slipProgress(turn)) {
+            // FERB's first words, at the card's top for its whole life (the owner, 2026-12-05: "it just vanished right
+            // after this plan came - IT SHOULDNT"); code's lines under them only while it works
+            FirstReplyView(turn: turn, model: model, planLines: model.slipLive(turn))
             // re.notch.steer: a change he sent while it ran, in his blue, where it landed
             ForEach(Array((turn.steers ?? []).enumerated()), id: \.offset) { _, said in
                 SlipSaid(said: said, saidAs: "You changed it:")
@@ -281,10 +280,9 @@ struct RequestSlip: View {
             // line already gives its reason (the owner, 2026-12-04: "remove if its redundant")
             if let question = model.slipQuestions(turn).first, let waits = question.slipLine,
                slipIsEmptyWithout || (model.dockedQuestion?.id != question.id
-                                      && !stepLineSaysReason(stepsEnded: stepsEnded, checklistKey: checklistKey)) {
+                                      && !stepLineSaysReason(stepsEnded: stepsEnded)) {
                 Text(waits).ink(.note, .dim).fixedSize(horizontal: false, vertical: true).transition(.arrive)
             }
-            FirstReplyView(turn: turn, model: model, plan: plan, planLines: model.slipLive(turn))
             if let cards = turn.receiptCards {
                 ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model,
                                 keptAtBubble: turn.taskGoal == nil)
@@ -293,15 +291,13 @@ struct RequestSlip: View {
             if let task = turn.backendTaskID, model.pausedTasks.contains(task), let why = model.pausedWhy[task] {
                 Text(why).ink(.note).fixedSize(horizontal: false, vertical: true).transition(.arrive)
             }
-            if let checklist = turn.checklist, turn.card == nil {
-                if model.expandedText.isOpen(checklistKey) {
-                    StepChecklistView(checklist: checklist, turn: turn, model: model)      // APP-894: every step
-                } else if !stepsEnded {
-                    // re.request: while it works, the step at work in code's words (APP-1159); while it waits, the
-                    // question's own words; the bottom line carries "1 of 4", the foot opens every step once it ends
-                    SlipStepLines(checklist: checklist, turn: turn, questions: model.slipQuestions(turn),
-                                  waitsForFERB: waitsForFERB, model: model)
-                }
+            if let checklist = turn.checklist, turn.card == nil, !stepsEnded {
+                // re.request: while it works, the step at work in code's words (APP-1159); while it waits, the
+                // question's own words; the bottom line carries "1 of 4". Once it ended its steps aren't listed again:
+                // no "N steps ›" at the foot (the owner, 2026-12-05: "what is this 5 steps??? also its showing wrong
+                // info. REMOVE THIS COMPLETLY")
+                SlipStepLines(checklist: checklist, turn: turn, questions: model.slipQuestions(turn),
+                              waitsForFERB: waitsForFERB, model: model)
             }
             if let card = turn.card {
                 let things = CardBoxes.shown(turn.cards ?? [], hiding: hidden)
@@ -371,21 +367,20 @@ struct RequestSlip: View {
                     }
                 }
             } else {
-                // re.sites, re.request: the sites' own icons and "N sites" at the left (gathering while it works), "N
-                // steps ›" at the right once it ended. No Stop on the card (APP-1180), and no empty bar when there is
-                // neither (the owner, 2026-12-04: "what is this empty space???"). A stopped request offers Do the rest
-                // at its right (re.notch.stop).
+                // re.sites, re.request: the sites' own icons and "N sites" at the left (gathering while it works); no
+                // "N steps ›" (the owner, 2026-12-05: "REMOVE THIS COMPLETLY"). No Stop on the card (APP-1180), and no
+                // empty bar when there is nothing in it (the owner, 2026-12-04: "what is this empty space???"). A
+                // stopped request offers Do the rest at its right (re.notch.stop).
                 // a site the answer already shows as a link (RQ-G5) isn't said again at the foot
                 let linked = Set(AnswerLinks.split(turn.visibleAnswer,
                                                    titles: AnswerLinks.titles((turn.receiptCards ?? []) + (turn.cards ?? [])))
                                     .chips.map(\.host))
                 let sites = model.slipSites(turn).filter { !linked.contains($0) }
-                let steps = stepsLine(checklistKey, ended: stepsEnded)
                 // e1 §6: offered on a request that ended stopped part-way; FERB refuses the send when it can't
                 // (a thing left half done offers it on itself instead, as "Finish it": re.thing.failed)
                 let rest = stoppedPartWay && !finishesOnThing
-                if !sites.isEmpty || steps != nil || rest {
-                    SlipFoot(steps: steps) {
+                if !sites.isEmpty || rest {
+                    SlipFoot {
                         if !sites.isEmpty {
                             SlipSites(sites: sites, title: model.slipSiteTitle(turn, sites[0]), model: model,
                                       openTrail: turn.backendTaskID == nil ? nil : { model.toggleTrail(turn) })
@@ -417,21 +412,6 @@ struct RequestSlip: View {
         ((turn.receiptCards ?? []) + (turn.cards ?? [])).contains(where: MovesThing.partly)
     }
 
-    /// “4 steps ›” once the request ended (re.request, re.notch.parts): opens every step in place (APP-894). A request in
-    /// parts counts its plan's steps.
-    private func stepsLine(_ key: String, ended: Bool) -> (words: String, open: Bool, toggle: () -> Void)? {
-        let count: Int
-        if let card = turn.card {
-            guard card.finished, !model.slipLive(turn), card.plan.count > 1 else { return nil }
-            count = card.plan.count
-        } else {
-            guard ended, let checklist = turn.checklist, checklist.steps.count > 1 else { return nil }
-            count = checklist.steps.count
-        }
-        return ("\(count) steps", model.expandedText.isOpen(key), {
-            model.toggleExpanded(key, target: TranscriptTarget.answer(turn: turn.id))
-        })
-    }
 }
 
 /// A slip that waits brings its question to the composer when clicked (re.ask.queue); a slip that doesn't wait takes no

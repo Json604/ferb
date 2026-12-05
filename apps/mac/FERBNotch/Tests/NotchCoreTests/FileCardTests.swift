@@ -26,7 +26,7 @@ final class FileCardTests: XCTestCase {
     private func makeModel() -> NotchModel {
         let model = NotchModel(preferences: scratchDefaults())
         model.revealInFinder = { [unowned self] in self.revealed.append($0) }
-        model.viewInFERB = { [unowned self] url, _ in self.viewed.append(url) }
+        model.viewInFERB = { [unowned self] url, _, _ in self.viewed.append(url) }
         model.openURL = { [unowned self] in self.opened.append($0) }
         model.pasteboard = pasteboard
         model.onQuickLook = { _ in XCTFail("a click never opens Quick Look") }
@@ -71,24 +71,23 @@ final class FileCardTests: XCTestCase {
             try name(in: hosting, "report final.md").finishPress(clickCount: 1)
             XCTAssertFalse(views(in: hosting).contains { $0 is QLPreviewView })
         }
-        // a thing in his sent message (re.given): its click is the same; a document still in the composer opens above
-        // the row instead (re.given.open), never in a Quick Look view
+        // a thing still in the composer and one in his sent message (re.given): the same click, FERB's viewer (owner,
+        // 2026-12-05: "gotta fix this in app preview"), never a Quick Look view
         let tile = GivenFileTile(url: url, model: model, onRemove: {})
         XCTAssertFalse(views(in: host(AnyView(tile))).contains { $0 is QLPreviewView })
         tile.open()
-        XCTAssertEqual(model.shownFile, url)
-        XCTAssertEqual(viewed, [url, url])
+        XCTAssertEqual(viewed, [url, url, url])
         let sent = GivenFileTile(url: url, model: model, onBlue: true)
         XCTAssertFalse(views(in: host(AnyView(sent))).contains { $0 is QLPreviewView })
         sent.open()
-        XCTAssertEqual(viewed, [url, url, url])
+        XCTAssertEqual(viewed, [url, url, url, url])
         XCTAssertEqual(revealed, [])
         XCTAssertEqual(model.previewPopoverCount, 0)
         // a folder has no viewer: it shows in Finder
         let folder = url.deletingLastPathComponent()
         XCTAssertTrue(model.openFile(folder))
         XCTAssertEqual(revealed, [[folder]])
-        XCTAssertEqual(viewed.count, 3)
+        XCTAssertEqual(viewed.count, 4)
     }
 
     // decision: APP-1222

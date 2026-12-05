@@ -355,6 +355,8 @@ final class NotchModel: ObservableObject {
     /// The running tasks changed (`old`: what they were).
     private func runningChanged(from old: [String: String]) {
         taskListCache.invalidate()
+        // a task no longer running takes FERB's pointer with it, whatever event said so (or if its end was missed)
+        for id in old.keys where !isRunning(task: id) { cursor?.end(taskID: id) }
         // a task that ended is no longer paused
         let ended = pausedTasks.filter { old[$0] != nil && !isRunning(task: $0) }
         if !ended.isEmpty { pausedTasks.subtract(ended) }
@@ -415,9 +417,6 @@ final class NotchModel: ObservableObject {
     var heldPastes: [HeldPaste] { pasteProvenance.held }
     /// The chip whose whole text the composer shows (clicked) in its editor (APP-1143), if any.
     @Published private(set) var shownPaste: UUID?
-    /// The picture or document in the composer the owner clicked, open above the row to look at before sending
-    /// (re.given.open, APP-1192), if any.
-    @Published var shownFile: URL?
     /// The link just lifted out of the field into the row, for a Command-Z straight after (re.given.paste).
     var liftedLink: (id: UUID, text: String, location: Int)?
     /// The held pastes that are links he pasted (drawn as the link, opened as its page), not long texts.
@@ -498,7 +497,7 @@ final class NotchModel: ObservableObject {
     }
     var textOpening: TextOpening?
     /// Opens a report file the owner asked to view, in FERB's viewer over the chat; tests replace it.
-    lazy var openReportFile: (URL) -> Void = { [unowned self] in self.viewInFERB($0, self.fileViewer) }
+    lazy var openReportFile: (URL) -> Void = { [unowned self] in self.viewInFERB($0, self.fileViewer, nil) }
 
     init(rpc: DaemonRPCTransport = DaemonRPC(), preferences: UserDefaults = .standard, microphone: VoiceCapturing? = nil) {
         // While FERB listens the Mac's other sound is lowered, never paused, and put back after (owner, 2026-12-04)
@@ -582,7 +581,8 @@ final class NotchModel: ObservableObject {
     let fileViewer = FileViewerSpot()
     /// Where a file card's click, its menu's Reveal in Finder and a link's click go (APP-1222; a file's click is FERB's
     /// viewer since the owner's word of 2026-12-05, in the place it was clicked in); tests record them instead.
-    var viewInFERB: (URL, FileViewerSpot) -> Void = { url, spot in spot.show(url) }
+    /// The third is the clicked card's view, for the box to grow out of (FileViewerSpot).
+    var viewInFERB: (URL, FileViewerSpot, NSView?) -> Void = { url, spot, card in spot.show(url, from: card) }
     var revealInFinder: ([URL]) -> Void = { HandOff.reveal($0) }
     var openURL: (URL) -> Void = { HandOff.open($0) }
     /// Copy path / Copy link write here; tests use a private pasteboard.
@@ -897,6 +897,22 @@ final class NotchModel: ObservableObject {
         enlargedPicture = nil
         focusBeforeEnlarging = nil
     }
+
+    /// APP-891 (owner 2026-11-11: "shoudl we show in bothb places???"): a preview is shown once. The running rows of a
+    /// multi-part card whose live previews are on screen now, by their root task: while any is, the work row shows no
+    /// picture of that task (its count and time stay); scrolled away or not showing, the work row shows it again.
+    /// Back with the rows' own pictures (the owner, 2026-12-05: "didnt i had a per row live preview for tasks in multi
+    /// step things???").
+    @Published private(set) var rowPreviewsOnScreen: [String: Set<UUID>] = [:]
+
+    func rowPreview(_ id: UUID, task: String, onScreen: Bool) {
+        var shown = rowPreviewsOnScreen[task] ?? []
+        guard onScreen ? shown.insert(id).inserted : shown.remove(id) != nil else { return }
+        rowPreviewsOnScreen[task] = shown.isEmpty ? nil : shown
+    }
+
+    /// Whether a row of this task's card shows its live preview on screen now (APP-891).
+    func rowsShowPreview(of task: String) -> Bool { !(rowPreviewsOnScreen[task]?.isEmpty ?? true) }
 
     /// APP-889: the one picture shown larger now (a payment page, a row's or a task's live preview), by its key. It
     /// closes by its ✕, a click on it, a click outside it, or Esc, which closes it before anything else Esc does; the
@@ -1300,7 +1316,6 @@ final class NotchModel: ObservableObject {
         } else {
             pasteProvenance = PasteProvenance()
             shownPaste = nil
-            shownFile = nil
             heldLinks = []
             liftedLink = nil
         }
@@ -1428,11 +1443,6 @@ final class NotchModel: ObservableObject {
     /// so Escape goes on to what it does otherwise.
     @discardableResult
     func closeShownPaste() -> Bool {
-        if shownFile != nil {
-            shownFile = nil
-            onBackgroundChange?(true)
-            return true
-        }
         guard shownPaste != nil else { return false }
         show(nil)
         return true
@@ -1454,7 +1464,6 @@ final class NotchModel: ObservableObject {
             pasteProvenance.removeHeld(leaving)
         }
         shownPaste = id
-        if id != nil { shownFile = nil }            // one thing open above the row at a time
         focusRequest = UUID()
         onBackgroundChange?(true)
     }
@@ -1649,7 +1658,6 @@ final class NotchModel: ObservableObject {
 
     func removeAttachment(_ url: URL) {
         session.removeAttachment(url)
-        if shownFile == url { shownFile = nil }
         receivedFiles.discard(url)              // a pasted picture never sent is deleted (APP-933)
         onPresentationChange?(true)
     }
@@ -1669,14 +1677,15 @@ final class NotchModel: ObservableObject {
 
     /// A file card's click (owner, 2026-12-05, superseding APP-1222's Finder click): the file in FERB's own viewer, a
     /// box inside the place it was clicked in (`spot`: a FERB window page's; nil, the chat's), so the notch stays open,
-    /// unmoved; a folder, which has no viewer, shown in Finder. False when it is gone (the card says so).
+    /// unmoved; a folder, which has no viewer, shown in Finder. False when it is gone (the card says so). `card` is the
+    /// clicked card's view: the box grows out of it and shrinks back into it.
     @discardableResult
-    func openFile(_ url: URL, in spot: FileViewerSpot? = nil) -> Bool {
+    func openFile(_ url: URL, in spot: FileViewerSpot? = nil, from card: NSView? = nil) -> Bool {
         guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { return false }
         if FileViewKind.isFolder(url) {
             revealInFinder([url])
         } else {
-            viewInFERB(url, spot ?? fileViewer)
+            viewInFERB(url, spot ?? fileViewer, card)
         }
         return true
     }

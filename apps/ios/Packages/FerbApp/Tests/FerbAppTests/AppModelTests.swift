@@ -470,6 +470,56 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(vm.ui.questions.isEmpty)
     }
 
+    private func askingIds(_ vm: AppModel) -> [String] {
+        vm.rows.compactMap { if case .asking(_, let id, _, _, _) = $0 { return id } else { return nil } }
+    }
+
+    /// He answered on the Mac; the phone still held the question open (the owner, 2026-12-05: its Use it got "That
+    /// question isn't waiting any more" and the card stayed). The Mac's refusal closes the card at once, and it stays
+    /// closed across refreshes until the Mac's chat says more of it.
+    // decision: PHN-108, PHN-896
+    func testAnAnswerRefusedAsNoLongerWaitingClosesItsQuestionAndItStaysClosed() async {
+        session.unlocked()
+        session.foreground(true)
+        phone.view = view(questionItem("ap-1"))
+        phone.status = phoneStatus(asked("ap-1", needs(unlock: false), capability: "plan.ask"))
+        let vm = rig.model()
+        await vm.refresh()?.value
+        XCTAssertEqual(askingIds(vm), ["ap-1"])
+        phone.answerScript = [.failed(.Refused(detail: "That question isn't waiting any more, so nothing was sent.", linkCode: "question_not_waiting"))]
+        await vm.answer("ap-1", .approve(granted: true, choice: 0)).value
+        await eventually("its card closed") { askingIds(vm).isEmpty && vm.ui.questions.isEmpty }
+        XCTAssertTrue(vm.ui.chatWork.waiting.isEmpty, "nothing waits in the Tasks tab")
+        XCTAssertEqual(vm.ui.note, Note("question_gone"), "one short line")
+        // the chat read again, the Mac's status still listing it: still closed
+        await vm.refresh()?.value
+        XCTAssertTrue(askingIds(vm).isEmpty)
+        XCTAssertTrue(vm.ui.questions.isEmpty)
+        // the Mac's chat says more of it (its entry in a newer state, open): it is the Mac's word again
+        var again = questionItem("ap-1")
+        again.state = "asked_again"
+        phone.view = view(again)
+        await vm.refresh()?.value
+        XCTAssertEqual(askingIds(vm), ["ap-1"])
+    }
+
+    /// The chat synced (the app opened, the link back): an open question the Mac's list doesn't hold is closed.
+    // decision: PHN-108, PHN-896
+    func testAfterTheChatSyncsAQuestionTheMacNoLongerListsIsClosed() async {
+        session.unlocked()
+        session.foreground(true)
+        phone.view = view(questionItem("ap-1"), questionItem("ap-2"))
+        phone.status = phoneStatus(asked("ap-2", needs(unlock: false), capability: "plan.ask"))
+        phone.link = FakePhone.status(.connecting)
+        let vm = rig.model()
+        await vm.refresh()?.value
+        XCTAssertEqual(askingIds(vm), ["ap-1", "ap-2"])
+        phone.link = FakePhone.status()
+        await eventually("the Mac asked what waits") { phone.calls.contains("sync") && phone.calls.contains("status") }
+        await eventually("the one it doesn't list closed") { askingIds(vm) == ["ap-2"] }
+        XCTAssertEqual(vm.ui.questions.map(\.approvalId), ["ap-2"])
+    }
+
     // decision: PHN-125
     func testStopNeedsNoUnlock() async {
         session.unlocked()

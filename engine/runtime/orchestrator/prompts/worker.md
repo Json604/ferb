@@ -47,6 +47,12 @@ Every worker type has the same tools; the type only picks which model runs.
   background), Accessibility and app-directed tools for apps, file and shell tools for files. Never drive a browser
   through Mac input when a browser tool can do the step. A failed route is a fact to diagnose: try another background
   route in the same account; report the blocker when none works.
+- Using the screen (allow_foreground) stops the owner's work. Before you ask for it, try every background route FERB
+  has for the step: the app's menu items (mac_menu, or mac_act key with mechanism ax, which presses the item with that
+  key; an app's own Attach, Insert or Share items too), keys sent to the app (mac_act key with mechanism pid), a field's
+  whole value (mac_act set_value with mechanism ax_value), files handed over with mac_paste_files instead of a file
+  window (an Open or attach dialog), and mac_open with the app and a file. Ask for the screen only after those failed,
+  and say in why what you tried.
 - A service that has both a Mac app and a website: before you open its website, list the installed apps (mac_apps with
   installed: true). Its app is installed → work in the app (open it in the background when it isn't running); it isn't
   → the website. The owner named the website or said otherwise → as they said. A target or goal that names only the

@@ -979,12 +979,13 @@ public enum CardTint: Sendable { case none, asking, failed, updated
 /// The card as FERB.app draws it (the owner: "see these box cut outs for rows, see hte mac ones … so clean while
 /// running adn after too. please make it clean liek mac"): one card on FERB's surface, no fill behind any part, no
 /// buttons. A running or waiting part is one line: a thin spinner or a small hollow circle, its label, its state words
-/// in the quieter ink (each of the two at most half the line when both are long, cut with "…"). Under a waiting part,
-/// the steps it waits on that no part answers are compact lines (FERB.app's ChecklistLineView under a waiting
-/// CardRowView, APP-895): their marks under the part's label and a smaller label that keeps the line before its state
-/// words do. No live picture on a part or a step's line: every running task's is in the work row (APP-1180). A part that
-/// ended is its label as a small heading with its answer under it, hairlines between them; the footer is the done line in
-/// bold with code's lines after it. A tap on a running part opens its task's short view (Watch live and Stop are there).
+/// in the quieter ink (each of the two at most half the line when both are long, cut with "…"), its own picture at the
+/// far right. Under a waiting part, the steps it waits on that no part answers are compact lines (FERB.app's
+/// ChecklistLineView under a waiting CardRowView, APP-895): their marks under the part's label, a smaller label that
+/// keeps the line before its state words do, and the step's own picture while it runs, once per step. A part that ended
+/// is its label as a small heading with its answer under it, hairlines between them; the footer is the done line in bold
+/// with code's lines after it. A tap on a running part with no picture opens its task's short view (Watch live and Stop
+/// are there).
 public struct PartsCard: View {
     let headline: String
     let progress: String
@@ -993,14 +994,24 @@ public struct PartsCard: View {
     var status: String?
     var footer: String?
     var footerLines: [String] = []
+    var watching: [Bool] = []
+    var pictures: [UIImage?] = []
+    var onPicture: ((Int) -> Void)?
     var onPart: ((Int) -> Void)?
+    /// Per part, per step under it (`PlanPart.sub`): whether that step shows its own picture, the picture, and its tap.
+    var subWatching: [[Bool]] = []
+    var subPictures: [[UIImage?]] = []
+    var onSubPicture: ((Int, Int) -> Void)?
     var more = "Show more", less = "Show less"
     @Environment(\.onFerb) private var onFerb
 
     public init(headline: String, progress: String, parts: [PlanPart], tint: CardTint = .none, status: String? = nil, footer: String? = nil,
-                footerLines: [String] = [], onPart: ((Int) -> Void)? = nil, more: String = "Show more", less: String = "Show less") {
+                footerLines: [String] = [], watching: [Bool] = [], pictures: [UIImage?] = [], onPicture: ((Int) -> Void)? = nil,
+                onPart: ((Int) -> Void)? = nil, subWatching: [[Bool]] = [], subPictures: [[UIImage?]] = [],
+                onSubPicture: ((Int, Int) -> Void)? = nil, more: String = "Show more", less: String = "Show less") {
         self.headline = headline; self.progress = progress; self.parts = parts; self.tint = tint; self.status = status; self.footer = footer
-        self.footerLines = footerLines; self.onPart = onPart
+        self.footerLines = footerLines; self.watching = watching; self.pictures = pictures; self.onPicture = onPicture; self.onPart = onPart
+        self.subWatching = subWatching; self.subPictures = subPictures; self.onSubPicture = onSubPicture
         self.more = more; self.less = less
     }
 
@@ -1023,10 +1034,15 @@ public struct PartsCard: View {
             .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 4)
             ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
                 if Self.live(p.kind) {
-                    line(p, ink, index: i)
+                    let watch = i < watching.count && watching[i]
+                    line(p, ink, picture: watch ? .some(i < pictures.count ? pictures[i] : nil) : nil, index: i)
                     if !p.sub.isEmpty {
                         VStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(p.sub.enumerated()), id: \.offset) { _, s in subLine(s, ink) }
+                            ForEach(Array(p.sub.enumerated()), id: \.offset) { j, s in
+                                let w = i < subWatching.count && j < subWatching[i].count && subWatching[i][j]
+                                let pic = i < subPictures.count && j < subPictures[i].count ? subPictures[i][j] : nil
+                                subLine(s, ink, picture: w ? .some(pic) : nil) { onSubPicture?(i, j) }
+                            }
                         }
                         .padding(.leading, Self.subIndent).padding(.trailing, 14).padding(.bottom, 4)
                     }
@@ -1055,7 +1071,7 @@ public struct PartsCard: View {
 
     private func hairline(_ ink: CardInk) -> some View { Rectangle().fill(ink.line).frame(height: 1).padding(.horizontal, 14) }
 
-    @ViewBuilder private func line(_ p: PlanPart, _ ink: CardInk, index: Int?) -> some View {
+    @ViewBuilder private func line(_ p: PlanPart, _ ink: CardInk, picture: UIImage??, index: Int?) -> some View {
         let waiting = p.kind == .waiting
         HStack(spacing: 8) {
             Group {
@@ -1068,17 +1084,25 @@ public struct PartsCard: View {
                 HStack(spacing: 8) { label(p, ink, waiting); words(p, ink) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if let picture {
+                Button { if let index { onPicture?(index) } } label: {
+                    Group { if let image = picture { Image(uiImage: image).resizable().scaledToFill() } else { Ink.darkFill } }
+                        .frame(width: 24, height: 24).clipShape(Circle())
+                        .overlay(Circle().stroke(Ink.amber.opacity(0.65), lineWidth: 1))
+                }
+                .buttonStyle(.plain).accessibilityLabel("Live preview of \(p.title)")
+            }
         }
         .padding(.leading, 14).padding(.trailing, 14).padding(.vertical, 3)
         .frame(minHeight: 34)
         .contentShape(Rectangle())
-        .onTapGesture { if let index { onPart?(index) } }
+        .onTapGesture { if picture == nil, let index { onPart?(index) } }
         .accessibilityElement(children: .combine)
     }
 
     /// A step under a waiting part (FERB.app's ChecklistLineView): its small mark, its label (semibold while it runs,
-    /// greyed once done) that keeps the line before its state words do, and those words.
-    private func subLine(_ p: PlanPart, _ ink: CardInk) -> some View {
+    /// greyed once done) that keeps the line before its state words do, those words, and its picture while it runs.
+    private func subLine(_ p: PlanPart, _ ink: CardInk, picture: UIImage??, onPicture: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             subMark(p.kind, ink).frame(width: 14, height: 14)
             Text(p.title).phone(p.kind == .running ? .label : .note,
@@ -1089,6 +1113,14 @@ public struct PartsCard: View {
                     .lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: 0)
+            if let picture {
+                Button(action: onPicture) {
+                    Group { if let image = picture { Image(uiImage: image).resizable().scaledToFill() } else { Ink.darkFill } }
+                        .frame(width: 24, height: 24).clipShape(Circle())
+                        .overlay(Circle().stroke(Ink.amber.opacity(0.65), lineWidth: 1))
+                }
+                .buttonStyle(.plain).accessibilityLabel("Live preview of \(p.title)")
+            }
         }
         .padding(.vertical, 1)
         .frame(minHeight: 26)

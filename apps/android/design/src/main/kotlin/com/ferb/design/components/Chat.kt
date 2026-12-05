@@ -28,7 +28,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -174,6 +176,11 @@ fun TaskCard(
     /** Once it ended, FERB.app's footer: the done line in semibold and code's lines after it. */
     footer: String? = null,
     footerLines: List<String> = emptyList(),
+    /** Not from the lab (kb PHN-726): which parts show their own live picture (FERB.app's RowPreview), its picture once
+     *  one came, and what a tap on it does. */
+    watching: List<Boolean> = emptyList(),
+    pictures: List<androidx.compose.ui.graphics.ImageBitmap?> = emptyList(),
+    onPicture: ((Int) -> Unit)? = null,
     more: String = "Show more",
     less: String = "Show less",
 ) {
@@ -183,7 +190,7 @@ fun TaskCard(
             PhoneText(headline, 14f, FerbType.Medium, ink.secondary, Modifier.weight(1f))
             PhoneText(progress, 14f, FerbType.Medium, ink.secondary, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
-        parts.forEach { part ->
+        parts.forEachIndexed { i, part ->
             Row(
                 Modifier.fillMaxWidth()
                     .then(if (part.kind == MarkKind.RUNNING) Modifier.background(ink.fill, RoundedCornerShape(Phone.partCorner)) else Modifier)
@@ -211,6 +218,15 @@ fun TaskCard(
                             n.label?.let { pushStyle(androidx.compose.ui.text.SpanStyle(color = n.tone.color(ink), fontWeight = FerbType.Semibold)); append(it); pop() }
                             pushStyle(androidx.compose.ui.text.SpanStyle(color = if (n.label == null) n.tone.color(ink) else ink.secondary)); append(n.text); pop()
                         }, style = FerbType.style(13.5f, color = ink.secondary), modifier = Modifier.padding(top = 2.dp))
+                    }
+                }
+                if (watching.getOrElse(i) { false }) {
+                    // the part's own live picture (FERB.app's RowPreview: a small circle with the amber ring, no dot)
+                    val picture = pictures.getOrNull(i)
+                    Box(Modifier.size(26.dp).clip(CircleShape).background(Ink.darkFill)
+                        .border(1.dp, Ink.amber.copy(alpha = 0.65f), CircleShape)
+                        .pressable(onPicture?.let { { it(i) } }, label = "Live preview of ${part.title}")) {
+                        picture?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
                     }
                 }
             }

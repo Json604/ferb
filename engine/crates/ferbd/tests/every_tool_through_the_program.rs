@@ -122,6 +122,8 @@ fn calls() -> Vec<(&'static str, Value, Expect, &'static str)> {
         ("mac.volume", json!({"level": 30}), Reaches("without the Mac's own parts"), "volume"),
         ("mac.focus", json!({"on": true}), Reaches("without the Mac's own parts"), "do_not_disturb"),
         ("mac.reveal", json!({"path": "a.txt"}), Reaches("without the Mac's own parts"), "bring_forward"),
+        // decision: HAND-736: files handed to an app by a paste: no clipboard of the Mac's in a test daemon
+        ("mac.paste_files", json!({"app": "com.example.none", "paths": ["a.txt"]}), Reaches("without the Mac's own parts"), "mac_input"),
         ("audio.listen", json!({"seconds": 1, "app": "com.example.none"}), NotCalled(READS_THE_MAC), "read"),
         ("shell.run", json!({"command": "echo made-by-the-test"}), Works, "run_shell"),
         ("shell.start", json!({"command": "sleep 30"}), Works, "run_shell"),
@@ -236,6 +238,17 @@ fn declared_files() -> Vec<(&'static str, Value, Value, &'static str)> {
             json!({"path": "/tmp/fx-none/a.txt"}),
             json!([["/tmp/fx-none/a.txt", "read"]]),
             "bring_forward",
+        ),
+        // decision: HAND-736: each file mac.paste_files hands the app, read (FERB's own state among them: the gateway
+        // refuses it as any read)
+        (
+            "mac.paste_files",
+            json!({"app": "com.example.none", "paths": ["/tmp/fx-none/a.txt", "~/.ferb/config.toml"]}),
+            json!([
+                ["/tmp/fx-none/a.txt", "read"],
+                ["~/.ferb/config.toml", "read"]
+            ]),
+            "mac_input",
         ),
         // wait.py:243: each watched file, read
         (
@@ -359,6 +372,8 @@ fn python_locks(name: &str, args: &Value) -> Value {
         "mac.menu" | "mac.act" | "mac.applescript" | "mac.click" | "mac.pointer" => {
             json!([format!("app:{}", s("app"))])
         }
+        // HAND-736 (a Rust addition): the app's
+        "mac.paste_files" => json!([format!("app:{}", s("app"))]),
         _ if (family == "browser" || family == "ferb_browser") && args.get("tab").is_some() => {
             json!([format!("tab:{family}/{}", s("tab"))])
         }

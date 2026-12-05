@@ -210,6 +210,17 @@
         }
       }
     },
+    "answer_picture_gone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This picture is no longer available."
+          }
+        }
+      }
+    },
     "app_name": {
       "extractionState": "manual",
       "localizations": {
@@ -3311,6 +3322,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Earlier messages"
+          }
+        }
+      }
+    },
+    "older_hold": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep holding"
+          }
+        }
+      }
+    },
+    "older_let_go": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let go to see them"
           }
         }
       }

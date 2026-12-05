@@ -106,4 +106,13 @@ class HoldPullTest {
         assertEquals("nothing opens by itself", 0, r.opened())
         assertEquals(0, r.list.firstVisibleItemScrollOffset)
     }
+
+    /** Owner 2026-12-05: "shouldnt it change beased on state??? earler -> hold -> leave". */
+    // decision: PHN-897
+    @Test
+    fun the_marks_words_follow_where_the_pull_stands() {
+        assertEquals("Earlier messages", HoldPull.words(false, false, "Earlier messages", "Keep holding", "Let go to see them"))
+        assertEquals("Keep holding", HoldPull.words(false, true, "Earlier messages", "Keep holding", "Let go to see them"))
+        assertEquals("Let go to see them", HoldPull.words(true, true, "Earlier messages", "Keep holding", "Let go to see them"))
+    }
 }

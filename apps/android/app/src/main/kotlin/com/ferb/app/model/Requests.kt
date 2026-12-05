@@ -24,7 +24,7 @@ data class Request(
     val status: String,
     /** The live state while it runs (working, needs_you, paused, sleeping); null once it ended. */
     val live: String?,
-    /** FERB's first reply says only the plan (no asks answered at once, no receipts): the slip's head stands for it. */
+    /** FERB's first reply says only the plan (no asks answered at once, no receipts); the slip shows it all the same. */
     val planOnly: Boolean,
     /** The sites FERB reached while it works, each once in order (e3 §9e, `LiveView.sites`): the slip's foot while it
      *  runs; empty once it ended (the answer's own sites then). */
@@ -50,6 +50,10 @@ data class SlipRow(
     val foot: List<ChatRow.Line>,
     /** FERB is working out its reply and says nothing yet: the dots, inside the slip. */
     val typing: Boolean,
+    /** FERB's first reply (its acknowledgement, with what it answered at once), at the slip's top for the request's
+     *  whole life (the owner, 2026-12-05: "where did the ack res go??? it just vanished right after this plan came - IT
+     *  SHOULDNT"); null while it has said nothing. */
+    val lead: ChatRow? = null,
 )
 
 object Requests {
@@ -116,19 +120,20 @@ object Requests {
         val line = rows.firstNotNullOfOrNull { (it as? ChatRow.Line)?.takeIf { l -> l.live } }?.text
         val typing = rows.any { it is ChatRow.Typing }
         val foot = rows.mapNotNull { (it as? ChatRow.Line)?.takeIf { l -> l.small && !l.live } }
+        val lead = rows.firstOrNull { it is ChatRow.Rich && it.key == "${req.entry}:first" }
         val outcome = rows.filter { x ->
             when {
                 x === task -> false
+                x === lead -> false
                 x is ChatRow.Typing -> false
                 x is ChatRow.Line && (x.live || x.small) -> false
-                x is ChatRow.Rich && x.key == "${req.entry}:first" && req.planOnly -> false
                 else -> true
             }
         }
         val done = task?.done ?: 0
         val total = task?.total ?: 0
         val state = stateOf(req, line, card, done, total)
-        return ChatRow.Slip("${req.entry}:slip", SlipRow(req, state, card, done, total, outcome, foot, typing && line == null))
+        return ChatRow.Slip("${req.entry}:slip", SlipRow(req, state, card, done, total, outcome, foot, typing && line == null, lead))
     }
 
     /** Where the request stands, from its live state and its turn's status. */

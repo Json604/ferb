@@ -264,6 +264,26 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(delivered.count, 4)
     }
 
+    /// A question the Mac said no longer waits (its answer refused as `question_not_waiting`) gets no notification, even
+    /// while the Mac's status still lists it; its notification's answer refused so takes the notification away and
+    /// closes it (the owner, 2026-12-05).
+    // decision: PHN-108, PHN-896
+    func testAQuestionTheMacSaidNoLongerWaitsIsNotNotified() async {
+        let notifier = Notifier(api: rig.phone, prefs: rig.prefs, session: rig.session, lockedNow: { false }, deliver: { _ in })
+        rig.session.unlocked()
+        rig.session.foreground(false)
+        rig.phone.view = view(questionItem("ap-1"), questionItem("ap-2"))
+        rig.phone.status = phoneStatus(asked("ap-1", needs(unlock: false), capability: "plan.ask"), asked("ap-2", needs(unlock: false), capability: "plan.ask"))
+        rig.prefs.notWaiting = NotWaiting.close([], "ap-1", rig.phone.view?.questions)
+        let ids = posted(await notifier.lookNow()).map(\.id)
+        XCTAssertFalse(ids.contains("q:ap-1"), "closed on the phone: no notification")
+        XCTAssertTrue(ids.contains("q:ap-2"))
+        rig.phone.answerScript = [.failed(.Refused(detail: "That question isn't waiting any more, so nothing was sent.", linkCode: "question_not_waiting"))]
+        let gone = await notifier.answer("ap-2", choice: 0, typed: nil)
+        XCTAssertEqual(gone, .remove(id: "q:ap-2"))
+        XCTAssertEqual(rig.prefs.notWaiting.map(\.id), ["ap-1", "ap-2"])
+    }
+
     /// The Mac asks for this phone's exact location while FERB is away: a notification with no buttons whose tap opens
     /// the sheet (phonemore.notifications "Exact location"); in front the sheet asks instead. Answered, it goes.
     // decision: GATE-613, PHN-537, APP-1192

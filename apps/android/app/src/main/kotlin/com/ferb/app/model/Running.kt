@@ -99,7 +99,7 @@ class Thumbnails(
     private val running = HashMap<String, Live>()
     @Volatile private var generation = 0
 
-    /** Watches exactly [keys] (task ids), at most [MOST]; empty stops everything. */
+    /** Watches exactly [keys] ([key]: a task's or one step's picture), at most [MOST]; empty stops everything. */
     @Synchronized
     fun show(keys: List<String>) {
         val want = keys.take(MOST).toSet()
@@ -123,7 +123,9 @@ class Thumbnails(
                         synchronized(this@Thumbnails) { running.remove(id) }
                     }
                 }
-                when (val r = api.watchThumbnail(id, everyMs, sink)) {
+                val parts = id.split('\u001F', limit = 2)
+                val asked = if (parts.size == 2) api.watchStepThumbnail(parts[0], parts[1], everyMs, sink) else api.watchThumbnail(id, everyMs, sink)
+                when (val r = asked) {
                     is Outcome.Ok -> synchronized(this@Thumbnails) {
                         if (gen == generation && id in running) running[id] = r.value else r.value.stop()
                     }
@@ -137,8 +139,11 @@ class Thumbnails(
         /** At most one picture every 2 s per task (the library's least for the work row, `THUMBNAIL_LEAST_MS`). */
         const val EVERY_MS = 2_000L
 
-        /** The most pictures asked for at once (kb PHN-726; the work row shows two): their cost's bound. */
+        /** The most pictures asked for at once (the work row's two and the card rows on screen): their cost's bound. */
         const val MOST = 4
+
+        /** A picture's key: the task's (the step that acted last), or one step's ([worker]: a card row's step task id). */
+        fun key(taskId: String, worker: String? = null): String = if (worker == null) taskId else "$taskId\u001F$worker"
 
         /** The side a picture is decoded to at most: twice the round picture's 30 dp at the phone's density, more than enough. */
         private const val SIDE = 128

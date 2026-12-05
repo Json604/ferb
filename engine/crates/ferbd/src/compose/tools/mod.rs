@@ -701,6 +701,10 @@ pub fn registry(p: &Parts) -> Registry {
             for name in ferb_mac_hands::small::ACT_TOOLS {
                 add(small_mac::tool(p, name));
             }
+            // HAND-736: files handed to an app by a paste, after mac.reveal
+            if let Some(t) = mac::paste_tool(p) {
+                add(t);
+            }
         }
     }
     add(mac::listen_tool(p));

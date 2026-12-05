@@ -111,6 +111,14 @@ class Prefs(context: Context) {
         get() = p.getStringSet("told_blockers", emptySet()) ?: emptySet()
         set(v) = p.edit().putStringSet("told_blockers", v).apply()
 
+    /**
+     * The questions the Mac said aren't waiting any more while the chat still held them open (kb PHN-108,
+     * [com.ferb.app.model.NotWaiting]): each id with its chat entry's state when it was closed.
+     */
+    var notWaiting: Map<String, String>
+        get() = (p.getStringSet("not_waiting", emptySet()) ?: emptySet()).associate { it.substringBefore('\u001f') to it.substringAfter('\u001f', "") }
+        set(v) { if (v != notWaiting) p.edit().putStringSet("not_waiting", v.map { (id, state) -> "$id\u001f$state" }.toSet()).apply() }
+
     /** Finished tasks the owner has had the app open since (entry ids only): the home screen's "while you were away". */
     var seen: Set<String>
         get() = p.getStringSet("seen", emptySet()) ?: emptySet()

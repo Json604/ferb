@@ -93,6 +93,18 @@ public final class Prefs: @unchecked Sendable {
         set { d.set(Array(newValue).sorted(), forKey: "announced") }
     }
 
+    /// The questions the Mac said aren't waiting any more while the chat still held them open (kb PHN-108,
+    /// [NotWaiting]): each id with its chat entry's state when it was closed, oldest first.
+    public var notWaiting: [NotWaiting.Closed] {
+        get {
+            (d.stringArray(forKey: "not_waiting") ?? []).map { s in
+                let parts = s.split(separator: "\u{1f}", maxSplits: 1, omittingEmptySubsequences: false)
+                return NotWaiting.Closed(id: String(parts[0]), state: parts.count > 1 ? String(parts[1]) : "")
+            }
+        }
+        set { if newValue != notWaiting { d.set(newValue.map { "\($0.id)\u{1f}\($0.state)" }, forKey: "not_waiting") } }
+    }
+
     /// Finished tasks the owner has had the app open since (entry ids only): the home screen's "while you were away".
     public var seen: Set<String> {
         get { Set(d.stringArray(forKey: "seen") ?? []) }

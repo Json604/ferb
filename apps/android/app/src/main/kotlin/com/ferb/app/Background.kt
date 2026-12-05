@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import com.ferb.app.model.NotWaiting
+import com.ferb.core.linkCode
 import com.ferb.app.model.Questions
 import com.ferb.core.Outcome
 import com.ferb.core.PhoneState
@@ -119,7 +121,9 @@ class AnswerReceiver : BroadcastReceiver() {
                 val status = app.api.lastStatus() ?: (app.api.status() as? Outcome.Ok)?.value
                 val view = (app.api.transcript() as? Outcome.Ok)?.value
                 val fromChat = view?.questions?.firstOrNull { it.approvalId == id && it.open }?.let(Questions::parse)
-                val q = Questions.merged(listOfNotNull(fromChat), status).firstOrNull { it.approvalId == id }
+                // one the Mac already said no longer waits is not answered again (kb PHN-108)
+                val closed = id in NotWaiting.still(app.prefs.notWaiting, view?.questions, status)
+                val q = Questions.merged(listOfNotNull(fromChat), status).firstOrNull { it.approvalId == id }?.takeIf { !closed }
                 if (q == null || q.hidden) { app.notifier.answered(id, context.getString(R.string.question_gone), false); return@launch }
                 // a button is only on a routine question; one that needs the phone's proof is answered in the app
                 if (!q.routine) { app.notifier.answered(id, context.getString(R.string.n_needs_fingerprint_text), true); return@launch }
@@ -140,6 +144,12 @@ class AnswerReceiver : BroadcastReceiver() {
                     is Outcome.Ok -> app.notifier.answered(id, null, false)
                     is Outcome.Failed -> {
                         val e = r.error
+                        // the Mac says it no longer waits: its notification goes and it stays closed (kb PHN-108)
+                        if (e.linkCode == NotWaiting.CODE) {
+                            app.prefs.notWaiting = NotWaiting.close(app.prefs.notWaiting, id, view?.questions)
+                            app.notifier.answered(id, null, false)
+                            return@launch
+                        }
                         // "until I'm back" needs the app opened (its unlock), not a fingerprint: said so
                         if (e is FerbException.NeedsUnlock && input is AnswerInput.UntilBack) app.notifier.answered(id, context.getString(R.string.n_until_back_open), false)
                         else if (e is FerbException.NeedsUnlock) app.notifier.answered(id, context.getString(R.string.n_needs_fingerprint_text), true)

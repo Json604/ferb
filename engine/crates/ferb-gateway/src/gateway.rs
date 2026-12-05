@@ -6788,7 +6788,8 @@ impl Gateway {
                 None,
             );
             let point_root = c.root();
-            c.cancel
+            let pointed = c
+                .cancel
                 .guard(
                     self.hooks()
                         .point(c.tool.as_ref(), &c.args, &c.grant, &point_root),
@@ -6821,6 +6822,9 @@ impl Gateway {
                 }
             }
             let _ = self.hooks().screen_after(&span.id).await;
+            if pointed {
+                self.hooks().point_done(&c.grant, &point_root);
+            }
             result
         }
         .await;

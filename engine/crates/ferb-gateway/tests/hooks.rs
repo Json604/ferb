@@ -300,6 +300,10 @@ impl Tool for HookTool {
                     [r[0], r[1], r[2], r[3]]
                 },
                 display: p["display"].as_i64().unwrap(),
+                whole_window: p
+                    .get("whole_window")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             })),
         };
         Box::pin(async move { out })
@@ -478,13 +482,22 @@ async fn replay(case: &Value) -> Value {
                 );
                 Value::Null
             }
-            "point" => {
+            "point" | "point_said" => {
                 let root = tree
                     .get(&g.task_id)
                     .and_then(Value::as_str)
                     .map(str::to_string)
                     .unwrap_or_else(|| g.task_id.clone());
-                hooks.point(&tool, &args, &g, &root).await;
+                let said = hooks.point(&tool, &args, &g, &root).await;
+                // Python's op answered nothing; the invented cases below read whether a point went out
+                if op["op"] == "point" {
+                    Value::Null
+                } else {
+                    json!(said)
+                }
+            }
+            "point_done" => {
+                hooks.point_done(&g, op["root"].as_str().unwrap_or(&g.task_id));
                 Value::Null
             }
             "initial_image" => {
@@ -620,5 +633,40 @@ fn every_hook_does_what_pythons_did() {
         failed.len(),
         cases.len(),
         failed.join("\n")
+    );
+}
+
+/// Invented (not Python's): FERB's cursor is told about every act whose place is known, the element's or else the
+/// window's centre (`at: "window"`, added only then), and after the call that the act is done (no rect, so a client
+/// reading points only passes it by). A call with no place says nothing, before or after.
+// decision: APP-588
+#[test]
+fn the_cursor_hears_each_act_and_its_end() {
+    let case = json!({
+        "config": {"tree": {"t1.2": "t1"}},
+        "ops": [
+            {"op": "point_said", "tool": {"point": {"kind": "click", "rect": [10, 20, 30, 40], "display": 1}},
+             "task": "t1.2", "worker": "w7"},
+            {"op": "point_done", "task": "t1.2", "worker": "w7", "root": "t1"},
+            {"op": "point_said", "tool": {"point": {"kind": "press", "rect": [0, 0, 800, 600], "display": 1,
+                                                    "whole_window": true}}},
+            {"op": "point_said", "tool": {"point": null}},
+        ],
+    });
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let got = rt.block_on(replay(&case));
+    assert_eq!(got["results"], json!([true, null, true, false]));
+    assert_eq!(
+        got["events"],
+        json!([
+            ["cursor.point", {"task_id": "t1", "worker_id": "w7", "kind": "click",
+                              "rect": [10.0, 20.0, 30.0, 40.0], "display": 1}],
+            ["cursor.point", {"task_id": "t1", "worker_id": "w7", "phase": "done"}],
+            ["cursor.point", {"task_id": "t1", "worker_id": "w1", "kind": "press",
+                              "rect": [0.0, 0.0, 800.0, 600.0], "display": 1, "at": "window"}],
+        ])
     );
 }

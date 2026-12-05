@@ -96,6 +96,114 @@ final class FileViewerTests: XCTestCase {
         XCTAssertTrue(store.viewer.close())
     }
 
+    // decision: APP-1222
+    /// Owner, 2026-12-05 ("gotta fix this in app preview"): a picture or a document waiting in the composer opens in
+    /// the same box over the chat as a sent one, never in the old look above the row (whose 520-point picture ran wider
+    /// than the chat and pushed the whole chat sideways); a link waiting there opens in the browser, as a sent link
+    /// does. A long paste keeps its editor above the row.
+    func testAThingWaitingInTheComposerOpensAsASentOneDoes() throws {
+        let photo = folder.appendingPathComponent("Screenshot 2026-11-10 at 10.26.41 PM.png")
+        let image = NSImage(size: CGSize(width: 1996, height: 1482), flipped: false) { rect in
+            NSColor.darkGray.setFill(); rect.fill(); return true
+        }
+        try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation))?.representation(using: .png, properties: [:]))
+            .write(to: photo)
+        let notes = folder.appendingPathComponent("Lease notes.txt")
+        try Data("Check the sign clause.".utf8).write(to: notes)
+        let model = NotchModel(preferences: scratchDefaults())
+        var browsed: [URL] = []
+        model.openURL = { browsed.append($0) }
+        model.session.attach([photo, notes])
+        let strip = model.attachmentStripHeight
+        for file in [photo, notes] {
+            GivenFileTile(url: file, model: model, onRemove: {}).open()
+            XCTAssertEqual(model.fileViewer.content?.url, file.standardizedFileURL)
+            XCTAssertEqual(model.attachmentStripHeight, strip, "nothing opens above the row")
+            XCTAssertTrue(model.closeFileViewer())
+        }
+        XCTAssertEqual(model.session.attachments, [photo, notes], "looking at a file keeps it in the message")
+
+        model.holdPaste("https://lanternkitchen.example/menus/autumn", at: 0)
+        let link = try XCTUnwrap(model.heldPastes.last)
+        model.heldLinks.insert(link.id)
+        HeldLinkTile(paste: link, model: model).open()
+        XCTAssertEqual(browsed, [URL(string: "https://lanternkitchen.example/menus/autumn")!])
+        XCTAssertNil(model.shownPaste)
+        XCTAssertNil(model.fileViewer.content)
+
+        model.holdPaste((0..<40).map { "Line \($0) of the brief." }.joined(separator: "\n"), at: 0)
+        model.toggleShownPaste(try XCTUnwrap(model.heldPastes.last).id)
+        XCTAssertEqual(model.attachmentStripHeight, strip + NotchModel.shownPasteHeight)
+    }
+
+    // decision: APP-1222
+    /// Owner, 2026-12-05 ("it shoudl be smooth expanded transition with curved borders"): the box grows out of the card
+    /// and the file's own view shows only once it has landed; closing shrinks it back, and closing while it still grows
+    /// turns the same stand-in around (a late end of the growing is ignored). With Reduce Motion it opens and closes at
+    /// once, cross-faded, with no stand-in. With no frames drawn, the box still ends where it was going.
+    func testTheBoxGrowsOutOfItsCardAndTheFileShowsOnlyOnceItHasLanded() async throws {
+        let first = folder.appendingPathComponent("one.txt"), second = folder.appendingPathComponent("two.txt")
+        try Data("one".utf8).write(to: first)
+        try Data("two".utf8).write(to: second)
+        let spot = FileViewerSpot()
+        spot.reduceMotion = { false }
+        spot.show(first)
+        XCTAssertNotNil(spot.content)
+        XCTAssertFalse(spot.revealed)
+        let growing = try XCTUnwrap(spot.morph)
+        XCTAssertEqual(growing.start, 0)
+        XCTAssertEqual(growing.target, 1)
+        spot.landed(growing.id, at: 1)
+        XCTAssertTrue(spot.revealed)
+        XCTAssertNil(spot.morph)
+
+        XCTAssertTrue(spot.close())
+        XCTAssertNil(spot.content)
+        XCTAssertFalse(spot.revealed)
+        let shrinking = try XCTUnwrap(spot.morph)
+        XCTAssertEqual(shrinking.start, 1)
+        XCTAssertEqual(shrinking.target, 0)
+        XCTAssertNotNil(shrinking.picture, "it shrinks showing what the box showed")
+        spot.landed(shrinking.id, at: 0)
+        XCTAssertNil(spot.morph)
+
+        spot.show(second)
+        let turning = try XCTUnwrap(spot.morph)
+        spot.close()
+        XCTAssertEqual(spot.morph?.id, turning.id)
+        XCTAssertEqual(spot.morph?.target, 0)
+        spot.landed(turning.id, at: 1)
+        XCTAssertFalse(spot.revealed)
+        XCTAssertNotNil(spot.morph)
+        spot.landed(turning.id, at: 0)
+        XCTAssertNil(spot.morph)
+
+        let calm = FileViewerSpot()
+        calm.reduceMotion = { true }
+        calm.show(first)
+        XCTAssertTrue(calm.revealed)
+        XCTAssertNil(calm.morph)
+        XCTAssertTrue(calm.close())
+        XCTAssertNil(calm.morph)
+        XCTAssertNil(calm.content)
+
+        let undrawn = FileViewerSpot()
+        undrawn.reduceMotion = { false }
+        undrawn.show(first)
+        try await settled(undrawn)
+        XCTAssertTrue(undrawn.revealed)
+        undrawn.close()
+        try await settled(undrawn)
+        XCTAssertNil(undrawn.content)
+    }
+
+    /// Waits (at most ten seconds, on a busy Mac) for the spot's guard to end a stand-in no frame ever moved.
+    private func settled(_ spot: FileViewerSpot) async throws {
+        let until = Date().addingTimeInterval(10)
+        while spot.morph != nil, Date() < until { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertNil(spot.morph)
+    }
+
     func testAPictureZoomsAndComesBackToFit() throws {
         let image = NSImage(size: CGSize(width: 2000, height: 1000), flipped: false) { rect in
             NSColor.orange.setFill(); rect.fill(); return true

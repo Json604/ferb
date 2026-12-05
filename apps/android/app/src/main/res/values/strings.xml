@@ -132,6 +132,9 @@
     <string name="send_try_again">Try again</string>
     <string name="outbox_may_have_arrived">Cancelled here. Your Mac may have got it already; if so, it shows in the chat.</string>
     <string name="older_available">Earlier messages</string>
+    <!-- the pull at today's top, while its ring fills and once it is full (the owner, 2026-12-05: "earlier -> hold -> leave") -->
+    <string name="older_hold">Keep holding</string>
+    <string name="older_let_go">Let go to see them</string>
     <string name="older_needs_better_path">Older messages are available when connected directly or through your relay.</string>
     <string name="progress">%1$d of %2$d</string>
     <string name="question_default_title">FERB has a question</string>
@@ -820,4 +823,6 @@
     <string name="viewer_open_page">Open page</string>
     <string name="viewer_text_cut">The rest of this file is on your Mac.</string>
     <string name="viewer_close">Close</string>
+    <!-- a picture FERB showed that the Mac no longer holds (its daemon restarted; ORCH-807), the Mac's own words -->
+    <string name="answer_picture_gone">This picture is no longer available.</string>
 </resources>

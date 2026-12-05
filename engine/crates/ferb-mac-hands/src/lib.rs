@@ -34,6 +34,7 @@ pub mod listen;
 pub mod locks;
 pub mod mask;
 pub mod ocr;
+pub mod paste;
 pub mod permissions;
 pub mod point;
 pub mod profile;

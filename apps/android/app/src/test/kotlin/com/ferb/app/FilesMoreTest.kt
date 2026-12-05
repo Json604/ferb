@@ -299,7 +299,8 @@ class FilesMoreTest {
         ref = phone.hiddenSecret!!
         assertTrue(runCatching { ref.get()?.len() }.let { it.isFailure || ref.get() == null })
         assertTrue(collected(ref))
-        assertEquals(R.string.err_mac_said, vm.ui.value.note?.res)
+        // no longer waiting: its card closes with one short line (kb PHN-108)
+        assertEquals(R.string.question_gone, vm.ui.value.note?.res)
         // the prompt cancelled: nothing sent, nothing kept (the owner types it again)
         cancelPrompt = true
         hidden(vm, "ap-3")

@@ -651,6 +651,64 @@ class ViewModelTest {
         assertTrue(vm.ui.value.questions.isEmpty())
     }
 
+    private fun waiting(vararg ids: String) = com.ferb.mobile.PhoneStatus(false, true, false, ids.map { id ->
+        com.ferb.mobile.StatusQuestion(id, "approve", "plan.ask", "t-1", "Go ahead?", listOf("Yes", "No"), false,
+            com.ferb.mobile.QuestionNeeds(true, false, false, false, null, null, false))
+    }, emptyList(), emptyList(), null)
+
+    /**
+     * He answered on the Mac; the phone still held the question open (the owner, 2026-12-05: its Use it got "That
+     * question isn't waiting any more" and the card stayed). The Mac's refusal closes the card at once, and it stays
+     * closed across refreshes until the Mac's chat says more of it.
+     */
+    // decision: PHN-108, PHN-896
+    @Test
+    fun an_answer_refused_as_no_longer_waiting_closes_its_question_and_it_stays_closed() {
+        session.unlocked()
+        session.foreground(true)
+        phone.view = view(question("ap-1"))
+        phone.status = waiting("ap-1")
+        val vm = vm()
+        assertTrue(vm.ui.value.rows.any { it is com.ferb.app.model.ChatRow.Asking && it.approvalId == "ap-1" })
+        phone.answerScript.add(Outcome.Failed(FerbException.Refused("That question isn't waiting any more, so nothing was sent.", "question_not_waiting")))
+        vm.answer("ap-1", com.ferb.mobile.AnswerInput.Approve(true, 0))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("its card closed", vm.ui.value.rows.none { it is com.ferb.app.model.ChatRow.Asking })
+        assertTrue(vm.ui.value.questions.isEmpty())
+        assertTrue("nothing waits in the Tasks tab", vm.ui.value.chatWork.waiting.isEmpty())
+        assertEquals("one short line", R.string.question_gone, vm.ui.value.note?.res)
+        // the chat read again, the Mac's status still listing it: still closed
+        vm.refresh()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(vm.ui.value.rows.none { it is com.ferb.app.model.ChatRow.Asking })
+        assertTrue(vm.ui.value.questions.isEmpty())
+        // the Mac's chat says more of it (its entry in a newer state, open): it is the Mac's word again
+        phone.view = view(QuestionItem("e-ap-1", "ap-1", "r-1", "t-1", "asked_again", true,
+            """{"kind":"owner_question","reason":"Go ahead?","options":["Yes","No"],"capability":"plan.ask"}""", "end_of_chat", null))
+        vm.refresh()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(vm.ui.value.rows.any { it is com.ferb.app.model.ChatRow.Asking && it.approvalId == "ap-1" })
+    }
+
+    /** The chat synced (the app opened, the link back): an open question the Mac's list doesn't hold is closed. */
+    // decision: PHN-108, PHN-896
+    @Test
+    fun after_the_chat_syncs_a_question_the_mac_no_longer_lists_is_closed() {
+        session.unlocked()
+        session.foreground(true)
+        phone.view = view(question("ap-1"), question("ap-2"))
+        phone.status = waiting("ap-2")
+        phone.link.value = FakePhone.status(LinkPhase.CONNECTING)
+        val vm = vm()
+        assertEquals(2, vm.ui.value.rows.count { it is com.ferb.app.model.ChatRow.Asking })
+        phone.link.value = FakePhone.status(LinkPhase.ONLINE)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("sync" in phone.calls)
+        assertTrue("the Mac asked what waits", "status" in phone.calls)
+        assertEquals(listOf("ap-2"), vm.ui.value.rows.mapNotNull { (it as? com.ferb.app.model.ChatRow.Asking)?.approvalId })
+        assertEquals(listOf("ap-2"), vm.ui.value.questions.map { it.approvalId })
+    }
+
     // decision: PHN-125
     @Test
     fun stop_needs_no_unlock() {

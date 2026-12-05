@@ -1227,6 +1227,8 @@ impl Tool for BrowserTool {
                     kind: p.kind.to_string(),
                     rect: [p.rect.0, p.rect.1, p.rect.2, p.rect.3],
                     display: p.display,
+                    // a browser act whose element can't be placed says nothing (as Python's did); the cursor rests
+                    whole_window: false,
                 }))
         })
     }

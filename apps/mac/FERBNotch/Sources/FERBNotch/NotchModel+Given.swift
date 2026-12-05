@@ -10,16 +10,9 @@ extension NotchModel {
     /// "about a third of a second").
     static let linkLiftDelay: Duration = .milliseconds(350)
 
-    /// The open thing's place above the row (re.given.open): a long paste's editor, a link's page, a picture, a
-    /// document's first pages.
-    var shownLookHeight: CGFloat {
-        if let paste = shownHeldPaste { return heldLinks.contains(paste.id) ? Self.linkLookHeight : Self.shownPasteHeight }
-        guard let file = shownFile else { return 0 }
-        return GivenFileKind(file) == .picture ? Self.pictureLookHeight : Self.documentLookHeight
-    }
-    static let pictureLookHeight: CGFloat = 270
-    static let documentLookHeight: CGFloat = 264
-    static let linkLookHeight: CGFloat = 262
+    /// The open thing's place above the row (re.given.open): a long paste's editor. A file waiting here opens in the
+    /// viewer's box over the chat, as a sent one does, and a link in the browser (owner, 2026-12-05).
+    var shownLookHeight: CGFloat { shownHeldPaste == nil ? 0 : Self.shownPasteHeight }
 
     /// A paste that is wholly one web address, place, date and time, phone number, email address, contact card or
     /// colour (GivenLink, GivenKind), just put in the field at `range`: after a moment it lifts out of the field into
@@ -71,15 +64,6 @@ extension NotchModel {
         session.edit()
         onBackgroundChange?(true)
         return true
-    }
-
-    /// A click on a picture or a document in the composer opens it above the row; a second click, Done or Escape puts
-    /// it back (re.given.open). Other kinds still show in Finder.
-    func toggleShownFile(_ url: URL) {
-        if shownPaste != nil { _ = closeShownPaste() }
-        shownFile = shownFile == url ? nil : url
-        onInteraction?()
-        onBackgroundChange?(true)
     }
 
     /// The files that go with the message: every one he gave; no file is too big to give FERB (APP-1207).

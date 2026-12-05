@@ -300,12 +300,15 @@ public struct FilesMessage: View {
     var going: String? = nil
     /// A tap on one of its files (by its place in `files`): the chat's viewer (the owner, 2026-12-05).
     var onFile: ((Int) -> Void)? = nil
+    /// Each file's mark (`viewerOrigin`), by its place: the viewer grows out of the one tapped.
+    var fileOrigin: ((Int) -> String)? = nil
     @Environment(\.ferbSurface) private var surface
 
     public init(files: [(name: String, detail: String, thumbnail: Image?)], text: String, status: String?, bad: Bool, actions: [(String, () -> Void)],
                 quiet: Set<String> = [], quote: QuoteShown? = nil, upload: Upload? = nil, going: String? = nil,
-                onFile: ((Int) -> Void)? = nil) {
+                onFile: ((Int) -> Void)? = nil, fileOrigin: ((Int) -> String)? = nil) {
         self.onFile = onFile
+        self.fileOrigin = fileOrigin
         self.quote = quote
         self.files = files
         self.text = text
@@ -346,13 +349,15 @@ public struct FilesMessage: View {
                 // the quote inside the bubble above what goes with it (phonechat.reply)
                 if let quote { SentQuote(quote).padding(.horizontal, 8).padding(.top, 3) }
                 ForEach(documents, id: \.offset) { i, f in
-                    AttachmentChip(f.name, detail: f.detail, owner: true).pressable(onFile.map { o in { o(i) } }, label: f.name)
+                    AttachmentChip(f.name, detail: f.detail, owner: true).viewerOrigin(fileOrigin?(i), radius: PhoneRadius.chip)
+                        .pressable(onFile.map { o in { o(i) } }, label: f.name)
                         .overlay { ring(i, picture: false) }
                 }
                 if !pictures.isEmpty {
                     HStack(spacing: 6) {
                         ForEach(pictures, id: \.offset) { i, f in
-                            AttachmentChip(f.name, detail: f.detail, thumbnail: f.thumbnail, owner: true).pressable(onFile.map { o in { o(i) } }, label: f.name)
+                            AttachmentChip(f.name, detail: f.detail, thumbnail: f.thumbnail, owner: true).viewerOrigin(fileOrigin?(i), radius: PhoneRadius.chip)
+                                .pressable(onFile.map { o in { o(i) } }, label: f.name)
                                 .overlay { ring(i, picture: f.thumbnail != nil) }
                         }
                     }
@@ -471,7 +476,7 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
     /// with it, so the last rows rise above it as it comes and come back down as it goes.
     var room: CGFloat
     /// The hold pull at the top and its words (nil: the top is only the list's own edge).
-    var pull: (state: HoldPullState, text: String)?
+    var pull: (state: HoldPullState, text: String, holding: String, letGo: String)?
     let jump: (ListScroll) -> ListJump?
     let over: (ListScroll) -> Over
     let rows: Rows
@@ -479,7 +484,7 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
     static var endId: String { "list-end" }
 
     public init(end: ListEnd<Value>?, keys: [String], spacing: CGFloat = 12, padding: EdgeInsets, toEnd: Int = 0, reveal: ListReveal? = nil,
-                fade: CGFloat = 0, still: Bool = false, room: CGFloat = 0, pull: (state: HoldPullState, text: String)? = nil,
+                fade: CGFloat = 0, still: Bool = false, room: CGFloat = 0, pull: (state: HoldPullState, text: String, holding: String, letGo: String)? = nil,
                 jump: @escaping (ListScroll) -> ListJump?,
                 @ViewBuilder over: @escaping (ListScroll) -> Over, @ViewBuilder rows: () -> Rows) {
         self.end = end
@@ -513,7 +518,7 @@ public struct FollowingList<Value: Equatable, Rows: View, Over: View>: View {
         return ScrollViewReader { reader in
             ZStack(alignment: .bottom) {
                 // a pull past the top: its mark in the room the rows leave, just above the first row
-                if let pull { HoldPullMark(pull.state, text: pull.text, rest: padding.top) }
+                if let pull { HoldPullMark(pull.state, text: pull.text, holding: pull.holding, letGo: pull.letGo, rest: padding.top) }
                 ScrollView {
                     LazyVStack(spacing: spacing) {
                         rows

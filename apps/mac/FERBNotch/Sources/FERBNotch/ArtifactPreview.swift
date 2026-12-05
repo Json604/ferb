@@ -35,9 +35,11 @@ struct CardAction: Identifiable {
 final class FileCardState: ObservableObject {
     static let unavailableLine = "This file is no longer available."
     @Published private(set) var unavailable = false
+    /// The card's own view (FileCardMenu keeps it here), for the viewer's box to grow out of and shrink back into.
+    let anchor = WeakView()
     /// A click: the file in FERB's viewer, inside the place the card is in (`spot`, the card's `\.fileViewerSpot`).
     func open(_ url: URL, with model: NotchModel, in spot: FileViewerSpot? = nil) {
-        unavailable = !model.openFile(url, in: spot)
+        unavailable = !model.openFile(url, in: spot, from: anchor.view)
     }
     /// The menu's Reveal in Finder.
     func reveal(_ url: URL, with model: NotchModel) { unavailable = !model.revealFile(url) }
@@ -183,6 +185,7 @@ struct FileCardMenu: ViewModifier {
     @ObservedObject var card: FileCardState
     func body(content: Content) -> some View {
         content
+            .fileViewerAnchor(card.anchor)
             .onDrag { NSItemProvider(object: url as NSURL) }
             .contextMenu {
                 ForEach(CardAction.file(url, model: model, card: card)) { action in Button(action.title, action: action.run) }

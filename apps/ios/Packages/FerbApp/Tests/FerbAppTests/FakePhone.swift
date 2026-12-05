@@ -380,6 +380,11 @@ final class FakePhone: PhoneApi {
     /// The work row's pictures asked for, by task, and their sinks (kb PHN-725).
     var thumbnails: [String: PreviewSink] = [:]
     var thumbnailsStopped = 0
+    func watchStepThumbnail(taskId: String, worker: String, everyMs: UInt64, sink: PreviewSink) async -> Outcome<Live> {
+        calls.append("step-thumbnail:\(taskId):\(worker):\(everyMs)")
+        thumbnails[Thumbnails.key(taskId, worker)] = sink
+        return .ok(Live { [weak self] in Task { @MainActor in self?.thumbnailsStopped += 1 } })
+    }
     func watchThumbnail(taskId: String, everyMs: UInt64, sink: PreviewSink) async -> Outcome<Live> {
         calls.append("thumbnail:\(taskId):\(everyMs)")
         thumbnails[taskId] = sink

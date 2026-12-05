@@ -172,7 +172,11 @@ private enum class ChatPage { HOME, TODAY, EARLIER }
 @Composable
 fun Main(vm: FerbViewModel, ui: UiState, tab: PhoneTab, home: Boolean, insets: PhoneInsets, moment: SkyMoment, host: Host) {
     // what the phone reads of a thing it holds is read where the view model works (LocalReading)
-    androidx.compose.runtime.CompositionLocalProvider(LocalReading provides vm.io) { MainBody(vm, ui, tab, home, insets, moment, host) }
+    // where each thing he can open sits, so the chat's viewer grows out of the one he tapped (owner, 2026-12-05)
+    val origins = remember { ViewerOrigins() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalReading provides vm.io, LocalViewerOrigins provides origins) {
+        MainBody(vm, ui, tab, home, insets, moment, host)
+    }
 }
 
 @Composable
@@ -253,6 +257,7 @@ private fun MainBody(vm: FerbViewModel, ui: UiState, tab: PhoneTab, home: Boolea
 internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, modifier: Modifier, host: Host, running: com.ferb.app.model.RunningUi? = null,
                      alerts: UiState? = null, temporary: Boolean = false, questions: List<com.ferb.app.model.Question> = emptyList(),
                      docked: androidx.compose.runtime.MutableState<String?>? = null) {
+    val origins = LocalViewerOrigins.current
     // FERB's question takes over the composer (the owner's redesign, kb APP-1161): one at a time, the one a notification
     // or the Tasks tab chose, else the first; the field under it takes his words for it
     val asked = if (questions.isEmpty()) null else docked?.value?.let { id -> questions.firstOrNull { it.approvalId == id } } ?: questions.first()
@@ -381,7 +386,9 @@ internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, mod
                             // a tap opens it in the chat's viewer (owner, 2026-12-05): a link's page, a paste's whole words
                             val what = if (h.link != null) com.ferb.app.model.Viewing.Link(h.link, t.name.ifEmpty { h.link })
                                 else com.ferb.app.model.Viewing.Pasted(h.text, t.detail)
-                            AttachmentChip(t.name, t.detail, Modifier.pressable({ vm.view(what) }, label = t.link ?: t.detail),
+                            val from = "box-paste:${h.id}"
+                            AttachmentChip(t.name, t.detail, Modifier.viewerOrigin(origins, from, com.ferb.design.PhoneRadius.chip)
+                                .pressable({ origins?.tap(from); vm.view(what) }, label = t.link ?: t.detail),
                                 link = t.link, reading = t.reading, pasted = t.pasted,
                                 removeLabel = stringResource(R.string.attach_remove, t.link ?: h.text.trim().take(40)), onRemove = { vm.unhold(h.id) })
                         }
@@ -391,7 +398,8 @@ internal fun Composer(vm: FerbViewModel, draft: String, placeholder: String, mod
                             val look = rememberGivenLook(c.path, c.name)
                             val size = android.text.format.Formatter.formatShortFileSize(context, c.size)
                             AttachmentChip(c.name, look.pages?.let { n -> pluralStringResource(R.plurals.given_pages_size, n, n, size) } ?: size,
-                                Modifier.pressable(if (c.arriving != null) null else ({ vm.view(com.ferb.app.model.Viewing.Held(c.path, c.name, c.size)) }), label = c.name),
+                                Modifier.viewerOrigin(origins, "box-file:${c.key}", com.ferb.design.PhoneRadius.chip)
+                                    .pressable(if (c.arriving != null) null else ({ origins?.tap("box-file:${c.key}"); vm.view(com.ferb.app.model.Viewing.Held(c.path, c.name, c.size)) }), label = c.name),
                                 thumbnail = look.picture, video = look.video, length = look.length, arriving = c.arriving,
                                 removeLabel = stringResource(R.string.attach_remove, c.name), onRemove = { vm.unpick(c.key) })
                         }
@@ -580,24 +588,27 @@ internal fun NoteToast(text: String, kind: com.ferb.app.model.NoteKind, onDismis
 
 /**
  * The work row above the message box (kb PHN-725; FERB.app ChatBody.swift WorkRowView): "1 active task · 0:42", the
- * round live pictures of the first two tasks, "+N" and "View tasks": every running task has its circle here, its slip in
- * the chat none (APP-1180). A picture opens the task's short view; "+N" and "View tasks" the Tasks tab. Its pictures are
- * asked for only while it is on screen (the view model adds the rest of the rules: unlocked, in front, not on the shared
- * relay).
+ * round live pictures of the first two tasks, "+N" and "View tasks". A picture opens the task's short view; "+N" and
+ * "View tasks" the Tasks tab. Its pictures are asked for only while it is on screen (the view model adds the rest of
+ * the rules: unlocked, in front, not on the shared relay).
  */
 @Composable
 private fun WorkRowFor(vm: FerbViewModel, r: com.ferb.app.model.RunningUi) {
     val pictures by vm.thumbnails.pictures.collectAsState()
-    val ids = remember(r.tasks) { r.tasks.mapNotNull { it.taskId }.take(2) }
+    // a task whose card rows show their own pictures has no circle here (APP-891: a picture shows once)
+    val taken by vm.tasksWithRowPictures.collectAsState()
+    val shown = remember(r.tasks, taken) { r.tasks.filter { t -> t.taskId == null || t.taskId !in taken } }
+    val ids = remember(shown) { shown.mapNotNull { it.taskId }.take(2) }
     DisposableEffect(ids) {
         vm.workRowShown(ids)
         onDispose { vm.workRowShown(emptyList()) }
     }
-    // the row sits above the composer while anything runs, its slip in sight or not: the slips carry no live picture
+    // the row sits above the composer while anything runs, as FERB.app's does: a task whose parts show their pictures
+    // keeps its words there without its circle
     if (r.tasks.isEmpty()) return
     ActiveWorkRow(
         r.words, r.running,
-        r.tasks.map { t -> WorkTask(t.entry, t.title, t.line, t.waiting, t.paused, t.taskId?.let { pictures[it] }) },
+        shown.map { t -> WorkTask(t.entry, t.title, t.line, t.waiting, t.paused, t.taskId?.let { pictures[it] }) },
         onPicture = { w -> vm.showTask(r.tasks.firstOrNull { it.entry == w.key }?.taskId) },
         onMore = { vm.choose(PhoneTab.TASKS) },
         onViewTasks = { vm.choose(PhoneTab.TASKS) },
@@ -777,7 +788,8 @@ private fun ChatOf(vm: FerbViewModel, ui: UiState, temporary: com.ferb.app.Tempo
             androidx.compose.foundation.layout.Spacer(Modifier.fillMaxSize().scrollbar(list))
             // today's top pulled down and held opens the earlier days: its mark in the room the rows leave, above the
             // first row where it rests (under the sun's strip in a full chat, just above the rows of a short one)
-            HoldPullMark(pull, stringResource(R.string.older_available), firstRow = {
+            HoldPullMark(pull, stringResource(R.string.older_available), holding = stringResource(R.string.older_hold),
+                letGo = stringResource(R.string.older_let_go), firstRow = {
                 val info = list.layoutInfo
                 info.visibleItemsInfo.firstOrNull()?.takeIf { it.index == 0 }?.let { (it.offset - info.viewportStartOffset).toFloat() }
                     ?: with(density) { 56.dp.toPx() }
@@ -917,16 +929,37 @@ private fun ChatRowView(vm: FerbViewModel, today: Long, olderLoading: Boolean, r
 }
 
 /**
- * A card of parts (FERB.app's TurnCardView): each part's answer, no live picture (every running task's is in the work
- * row, APP-1180) and no buttons (kb PHN-737): a running part opens its task's short view (Watch live and Stop are
- * there), and View tasks is under the chat.
+ * A card of parts (FERB.app's TurnCardView): each part's answer, its own live picture while its step works (kb PHN-726,
+ * asked for while the card is on screen), Watch live and Stop. A picture that arrives changes only this card.
  */
 @Composable
 private fun TaskRow(vm: FerbViewModel, row: ChatRow.Task) {
+    val keys = remember(row.taskId, row.watch) {
+        row.watch.map { step -> if (step != null && row.taskId != null) com.ferb.app.model.Thumbnails.key(row.taskId, step) else null }
+    }
+    // a nested step's own picture (FERB.app's feeder lines)
+    val subKeys = remember(row.taskId, row.subWatch) {
+        row.subWatch.map { steps -> steps.map { step -> if (step != null && row.taskId != null) com.ferb.app.model.Thumbnails.key(row.taskId, step) else null } }
+    }
+    val wanted = remember(keys, subKeys) { (keys + subKeys.flatten()).filterNotNull().distinct() }
+    DisposableEffect(row.key, wanted) {
+        vm.rowPictures(row.key, wanted)
+        onDispose { vm.rowPictures(row.key, emptyList()) }
+    }
+    // only this card's pictures are read: another task's picture arriving never recomposes it
+    val all = vm.thumbnails.pictures.collectAsState()
+    val pictures by remember(keys) { androidx.compose.runtime.derivedStateOf { keys.map { k -> k?.let { all.value[it] } } } }
+    val subPictures by remember(subKeys) { androidx.compose.runtime.derivedStateOf { subKeys.map { ks -> ks.map { k -> k?.let { all.value[it] } } } } }
+    // FERB.app's card (kb PHN-737): no buttons in it; a part's picture opens its short view, a running part with no
+    // picture its task's (Watch live and Stop are there), and View tasks is under the chat
     com.ferb.design.components.PartsCard(
         row.headline, stringResource(R.string.progress, row.done, row.total), row.parts,
         tint = row.tint, status = row.status, footer = row.footer, footerLines = row.footerLines,
+        watching = keys.map { it != null }, pictures = pictures,
+        onPicture = { i -> vm.showTask(row.taskId, row.watch.getOrNull(i)) },
         onPart = { vm.showTask(row.taskId) },
+        subWatching = subKeys.map { ks -> ks.map { it != null } }, subPictures = subPictures,
+        onSubPicture = { i, j -> vm.showTask(row.taskId, row.subWatch.getOrNull(i)?.getOrNull(j)) },
         more = stringResource(R.string.show_more), less = stringResource(R.string.show_less),
     )
 }
@@ -995,8 +1028,10 @@ private fun SentMessage(vm: FerbViewModel, row: ChatRow.Owner, bubble: Modifier)
         }
         else (g.url ?: words.trim()).let { url -> com.ferb.app.model.Viewing.Link(url, links[url]?.page?.title ?: shortAddress(url)) }
     }
+    val origins = LocalViewerOrigins.current
     com.ferb.design.components.SentThingsBubble(text, files + pasted, bubble = bubble,
-        onThing = { i -> opens.getOrNull(i)?.let { vm.view(it) } })
+        onThing = { i -> opens.getOrNull(i)?.let { origins?.tap("sent:${row.key}:$i"); vm.view(it) } },
+        thing = { i -> Modifier.viewerOrigin(origins, "sent:${row.key}:$i", com.ferb.design.PhoneRadius.chip) })
 }
 
 /**
@@ -1251,7 +1286,8 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
                     com.ferb.design.components.RichBlocks(a.details, onBlack, row.key + ":full")
                 }
             }
-            // the pictures FERB shows, under its words (re.given.phone "In FERB's answer"); one the Mac can't give is not drawn
+            // the pictures FERB shows, under its words (re.given.phone "In FERB's answer"); one the Mac no longer holds is
+            // its empty place with FERB.app's line, one it can't give here (the shared relay) is not drawn
             for (p in a.pictures) AnswerPicture(vm, p)
         }
         if (a.below.isNotEmpty()) Column(Modifier.padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1279,16 +1315,31 @@ private fun AnswerRow(vm: FerbViewModel, row: ChatRow.Answer, host: Host) {
     }
 }
 
-/** A picture in FERB's answer: the bubble's width, 170 high, cropped, the chip's corners; nothing till its bytes come. */
+/**
+ * A picture in FERB's answer: the bubble's width, 170 high, cropped, the chip's corners; nothing till its bytes come
+ * (or while the Mac can't be asked). One the Mac no longer holds (ORCH-807: in its memory only, gone with a restart) is
+ * its empty place with FERB.app's line under it (ShownPictures.goneLine).
+ */
 @Composable
 private fun AnswerPicture(vm: FerbViewModel, p: com.ferb.app.model.PictureShown) {
     val pictures by vm.shownPictures.collectAsState()
+    val gone by vm.picturesGone.collectAsState()
     LaunchedEffect(p.id) { vm.askPicture(p.id) }
-    val image = pictures[p.id] ?: return
-    // a tap opens it whole in the chat's viewer (owner, 2026-12-05)
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(com.ferb.design.PhoneRadius.chip)
+    val image = pictures[p.id] ?: run {
+        if (p.id in gone) Column(Modifier.fillMaxWidth().testTag("picture-gone:${p.id}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.fillMaxWidth().height(170.dp).background(com.ferb.design.PhoneTone.ferbFill.copy(alpha = 0.6f), shape))
+            PhoneText(stringResource(R.string.answer_picture_gone), com.ferb.design.PhoneInk.CAPTION, com.ferb.design.PhoneTone.onFerbDim)
+        }
+        return
+    }
+    // a tap opens it whole in the chat's viewer (owner, 2026-12-05), which grows out of it
+    val origins = LocalViewerOrigins.current
+    val key = "answer-picture:${p.id}"
     androidx.compose.foundation.Image(image, p.label.ifEmpty { null },
-        Modifier.fillMaxWidth().height(170.dp).pressable({ vm.view(com.ferb.app.model.Viewing.Picture(p.id, p.label)) }, label = p.label.ifEmpty { null })
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(com.ferb.design.PhoneRadius.chip)),
+        Modifier.fillMaxWidth().height(170.dp).viewerOrigin(origins, key, com.ferb.design.PhoneRadius.chip)
+            .pressable({ origins?.tap(key); vm.view(com.ferb.app.model.Viewing.Picture(p.id, p.label)) }, label = p.label.ifEmpty { null })
+            .clip(shape),
         contentScale = androidx.compose.ui.layout.ContentScale.Crop)
 }
 
@@ -1352,7 +1403,11 @@ private fun TaskFileRow(vm: FerbViewModel, c: CardLine, host: Host) {
         else -> com.ferb.design.components.FileState.Paused(fraction, stringResource(R.string.tr_card_paused_word), stringResource(R.string.tr_card_paused_rest))
     }
     // a tap opens it in the chat's viewer, which brings it from the Mac (owner, 2026-12-05); the row says how far it got
-    com.ferb.design.components.TaskFileLine(c.title, state, Modifier.padding(horizontal = 16.dp).testTag("task-file:${c.taskId}:${c.index}"), onClick = {
+    val origins = LocalViewerOrigins.current
+    val from = "task-file:${c.taskId}:${c.index}"
+    com.ferb.design.components.TaskFileLine(c.title, state, Modifier.viewerOrigin(origins, from, com.ferb.design.PhoneRadius.chip)
+        .padding(horizontal = 16.dp).testTag(from), onClick = {
+        origins?.tap(from)
         vm.view(com.ferb.app.model.Viewing.TaskFile(c.taskId!!, c.index!!, c.title, c.detail))
     })
 }
@@ -1418,6 +1473,7 @@ private fun OutboxRow(vm: FerbViewModel, row: ChatRow.Outbox) {
 @Composable
 private fun WithFilesRow(vm: FerbViewModel, m: Sending) {
     val context = LocalContext.current
+    val origins = LocalViewerOrigins.current
     // not sent: amber with its lamp (the lab's PhoneSendingBubble; "you stopped it" too)
     val bad = m.phase == SendPhase.FAILED || m.phase == SendPhase.CLOSED || m.phase == SendPhase.STOPPED
     val ui by vm.ui.collectAsState()
@@ -1486,14 +1542,16 @@ private fun WithFilesRow(vm: FerbViewModel, m: Sending) {
                     // a tap opens the phone's own copy in the chat's viewer (owner, 2026-12-05); its ring stops it
                     Box {
                         AttachmentChip(c.name, look.pages?.let { n -> pluralStringResource(R.plurals.given_pages_size, n, n, size) } ?: size,
-                            Modifier.pressable({ vm.view(com.ferb.app.model.Viewing.Held(c.path, c.name, c.size)) }, label = c.name), onPaper = true)
+                            Modifier.viewerOrigin(origins, "sending:${m.id}:${c.path}", com.ferb.design.PhoneRadius.chip)
+                                .pressable({ origins?.tap("sending:${m.id}:${c.path}"); vm.view(com.ferb.app.model.Viewing.Held(c.path, c.name, c.size)) }, label = c.name), onPaper = true)
                         ring(c, false)
                     }
                 }
                 if (pictures.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (c in pictures) Box {
                         AttachmentChip(c.name, android.text.format.Formatter.formatShortFileSize(context, c.size),
-                            Modifier.pressable({ vm.view(com.ferb.app.model.Viewing.Held(c.path, c.name, c.size)) }, label = c.name),
+                            Modifier.viewerOrigin(origins, "sending:${m.id}:${c.path}", com.ferb.design.PhoneRadius.chip)
+                                .pressable({ origins?.tap("sending:${m.id}:${c.path}"); vm.view(com.ferb.app.model.Viewing.Held(c.path, c.name, c.size)) }, label = c.name),
                             thumbnail = thumbs[shown.indexOf(c)], onPaper = true)
                         ring(c, true)
                     }

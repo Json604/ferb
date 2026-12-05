@@ -31,6 +31,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -100,6 +101,26 @@ class NotifierTest {
         QuestionNeeds(true, false, false, false, null, null, false))
     private val held = StatusQuestion("ap-held", "approve", "owner.ask", "t1", "FERB has a question", emptyList(), true,
         QuestionNeeds(true, false, false, false, null, null, false))
+
+    /**
+     * A question the Mac said no longer waits (its answer refused as `question_not_waiting`) gets no notification, even
+     * while the Mac's status still lists it, until the Mac's chat says more of it (the owner, 2026-12-05).
+     */
+    // decision: PHN-108, PHN-896
+    @Test
+    fun a_question_the_mac_said_no_longer_waits_is_not_notified() {
+        allow()
+        session.unlocked()
+        session.foreground(false)
+        val body = """{"kind":"owner_question","reason":"Send the draft to Ajay?","options":["Yes","No"],"capability":"owner.ask"}"""
+        phone.view = TranscriptView("c1", emptyList(), listOf(com.ferb.mobile.QuestionItem("e-r", "ap-routine", "r-1", "t1", "open", true, body, "end_of_chat", null)),
+            emptyList(), emptyList(), OlderState.Complete)
+        prefs.notWaiting = com.ferb.app.model.NotWaiting.close(emptyMap(), "ap-routine", phone.view!!.questions)
+        started()
+        macSays(routine, check)
+        assertNull("closed on the phone: no notification", posted("ap-routine"))
+        assertNotNull(posted("ap-check"))
+    }
 
     // decision: PHN-760, PHN-761, PHN-762, PHN-417, PHN-422, PHN-126
     @Test

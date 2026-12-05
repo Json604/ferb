@@ -13,10 +13,6 @@ struct FirstReplyView: View {
     @Environment(\.inSlip) private var inSlip
     let turn: ConversationTurn
     @ObservedObject var model: NotchModel
-    /// In a slip: also FERB's acknowledgement (its plan sentence and code's lines under it), for a slip that has
-    /// nothing else saying what FERB is doing (no parts, no step at work, no answer in it). The owner, 2026-12-05:
-    /// "the acknowledgement texxt is not showing at all, its just blank box".
-    var plan = false
     /// With the acknowledgement, code's lines under it ("Working in Safari"): only while the request is at work, so an
     /// ended request doesn't still say where it is working.
     var planLines = true
@@ -25,13 +21,18 @@ struct FirstReplyView: View {
         if !turn.firstReplySays {
             EmptyView()                                     // nothing left to say: no empty bubble
         } else if inSlip {
-            // re.request, re.notch.week: a slip with its parts or a step at work holds no plan sentence ("the plan is
-            // the slip's list of parts, not a bubble"); what FERB already answered at once and code's receipts stay.
-            // Without them, its acknowledgement says what FERB set out to do (`plan`).
+            // FERB's acknowledgement stays at the top of its request's card for the request's whole life, at work or
+            // ended, its parts and steps shown or not, as its first reply's bubble stood above the card before the
+            // redesign (the owner, 2026-12-05: "where did the ack res go??? it just vanished right after this plan came
+            // - IT SHOULDNT"; the lab drew none, re.request). What FERB already answered at once and code's receipts
+            // stay before it.
             let said = turn.shownDirect.map { MarkdownTextAttributes.make($0, size: 12) }
                 + CardLayout.remaining(turn.receipts ?? [], turn.receiptCards ?? []).map { NativeMessageText($0).text }
-                + (plan ? acknowledgement : [])
-            if !said.isEmpty { NativeMessageText(MessageTextAttributes.joined(said)) }
+                + acknowledgement
+            // a little more room before the parts, so his request's parts don't read as the words' own lines
+            if !said.isEmpty {
+                NativeMessageText(MessageTextAttributes.joined(said)).padding(.bottom, turn.card != nil ? Space.xs : 0)
+            }
         } else if let line = turn.shownPlanLine {
             // a receipt drawn as its card (step 8e) isn't said again here; with a card, a part answered at once is only
             // its row (APP-755)
@@ -55,16 +56,29 @@ struct FirstReplyView: View {
     }
 
     /// The acknowledgement as the first reply's bubble says it: the plan line, code's lines under it in secondary (a
-    /// turn saved before the plan line was its own field: its plan).
+    /// turn saved before the plan line was its own field: its plan). With its parts or steps in the card, the plan's
+    /// own list of steps isn't said again above them (`withoutStatedSteps`).
     private var acknowledgement: [NSAttributedString] {
         func says(_ text: String) -> Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         if let line = turn.shownPlanLine {
+            let lines = (planLines ? turn.planLines ?? [] : []).filter(says)
+            let shown = turn.card != nil || turn.checklist != nil ? Self.withoutStatedSteps(lines) : lines
             return (says(line) ? [NativeMessageText(line).text] : [])
-                + (planLines ? turn.planLines ?? [] : []).filter(says).map { NativeMessageText($0, secondary: true).text }
+                + shown.map { NativeMessageText($0, secondary: true).text }
         }
         if let plan = turn.shownPlan, says(plan) { return [NativeMessageText(plan).text] }
         if let streaming = turn.streamingPlan, says(streaming) { return [NativeMessageText(streaming).text] }
         return []
+    }
+
+    /// Code's lines without the plan's stated list of steps (D24, L3: the plan event's `lines` open with its one line
+    /// ending in a colon, "Here's the plan; I'm starting now. Reply to change anything:", then a "- " line per step), for
+    /// a card whose parts or steps already show them. Every other line (the estimates, what it may send without asking,
+    /// how a loop ends, where it works) stays.
+    static func withoutStatedSteps(_ lines: [String]) -> [String] {
+        guard let first = lines.first, first.trimmingCharacters(in: .whitespaces).hasSuffix(":"),
+              lines.count > 1, lines[1].hasPrefix("- ") else { return lines }
+        return Array(lines.dropFirst().drop { $0.hasPrefix("- ") })
     }
 
     /// The first reply's reply arrow, once its plan entry's id is known: quoting its words.
@@ -170,14 +184,18 @@ struct TurnCardView: View {
         let live = running || ["working", "needs_user", "previewRunning"].contains(turn.status)
         let displays = rows.map { display($0, rows: rows, live: live, questions: questions) }
         let feeders = feederLines(rows, displays, live: live)
-        // re.notch.parts: the parts one under another, no hairline between them (PHN-737 superseded, APP-1192); ended,
-        // each folds to what it came to
+        // re.notch.parts: the parts one under another with a thin line between them, as the card drew them before the
+        // redesign (the owner, 2026-12-05: "i liked hte line separtation between rows for multi step"; the lab draws
+        // none, APP-1192); ended, each folds to what it came to
         let folded = !live
+        // APP-888: a working part shows its own step's live picture, while its task runs (never a preview's look-only run)
+        let watches = running && !turn.preview
         // With many parts, those already done fold into one line at the top while the rest move ("3 done: …")
         let doneIndexes = rows.indices.filter { displays[$0].kind == .done }
         let foldsDone = live && rows.count > 5 && doneIndexes.count >= 2 && !model.expandedText.isOpen(doneKey)
         let shown = rows.indices.filter { !(foldsDone && doneIndexes.contains($0)) }
-        VStack(alignment: .leading, spacing: folded ? 6 : Space.s) {
+        let spacing = folded ? 6 : Space.s
+        VStack(alignment: .leading, spacing: spacing) {
             if foldsDone {
                 Button { model.toggleExpanded(doneKey, target: TranscriptTarget.answer(turn: turn.id)) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
@@ -192,10 +210,15 @@ struct TurnCardView: View {
                 .buttonStyle(.plain)
                 .pointingHand()
             }
-            ForEach(shown, id: \.self) { index in
+            ForEach(Array(shown.enumerated()), id: \.element) { position, index in
                 let row = rows[index]
                 CardRowView(row: row, display: displays[index], questions: questions[row.part] ?? [], turnID: turn.id,
-                            folded: folded, model: model)
+                            folded: folded, model: model,
+                            watch: watches ? RowPreview.watch(row, displays[index]) : nil)
+                    // the line sits in the gap above the part, so it adds no height and no view of its own to the card
+                    .overlay(alignment: .top) {
+                        if foldsDone || position > 0 { Hairline().offset(y: -(spacing / 2 + 0.5)).allowsHitTesting(false) }
+                    }
                     .transcriptAnchor(TranscriptTarget.row(turn: turn.id, part: row.part))
                 let partThings = things.filter { Self.placed($0, in: card) && $0.facts.part == row.part }
                 if !partThings.isEmpty {
@@ -203,10 +226,11 @@ struct TurnCardView: View {
                         .padding(.leading, 19).padding(.top, Space.xs).transition(.arrive)
                 }
                 if let lines = feeders[row.part], !lines.isEmpty {
-                    // APP-895: the steps this row waits on that answer no row, each with its own line
+                    // APP-895: the steps this row waits on that answer no row, each with its own line and live picture
                     VStack(alignment: .leading, spacing: 5) {
-                        ForEach(lines) { line in
-                            ChecklistLineView(line: line, task: card.taskID, model: model)
+                        ForEach(lines, id: \.line.id) { item in
+                            ChecklistLineView(line: item.line, task: card.taskID, model: model,
+                                              preview: watches && item.preview)
                         }
                     }
                     .padding(.leading, 19).padding(.top, -3)
@@ -217,17 +241,6 @@ struct TurnCardView: View {
             if card.finished, let headline = card.headline {
                 Text(headline).ink(.note, color: turn.status == "failed" ? Lamp.redSoft : Tone.textDim)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            if model.expandedText.isOpen(ExpansionState.key(turn: turn.id, item: "checklist")), !card.plan.isEmpty {
-                // the foot's "N steps ›", opened: every step of the plan
-                VStack(alignment: .leading, spacing: 5) {
-                    ForEach(card.plan) { step in
-                        ChecklistLineView(line: ChecklistLine.make(step: step, state: card.steps[step.id], ended: nil,
-                                                                   live: live, liveLine: model.stepLive[step.stepTaskID]),
-                                          task: card.taskID, model: model)
-                    }
-                }
-                .padding(.top, Space.xs)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -240,17 +253,20 @@ struct TurnCardView: View {
     private var doneKey: String { ExpansionState.key(turn: turn.id, item: "done-parts") }
 
     /// APP-895 (owner 2026-11-12: "did you not fix the one row each having its own preview circle???"): under a row
-    /// still waiting, the steps it waits on that answer no row, as checklist lines.
-    private func feederLines(_ rows: [CardRow], _ displays: [RowDisplay], live: Bool) -> [String: [ChecklistLine]] {
+    /// still waiting, the steps it waits on that answer no row, as checklist lines; a step shared by two rows shows its
+    /// live picture under the first only (APP-891: a preview shows once).
+    private func feederLines(_ rows: [CardRow], _ displays: [RowDisplay], live: Bool)
+        -> [String: [(line: ChecklistLine, preview: Bool)]] {
         guard live else { return [:] }
-        var out: [String: [ChecklistLine]] = [:]
+        var shown = Set<String>(), out: [String: [(line: ChecklistLine, preview: Bool)]] = [:]
         for (index, row) in rows.enumerated() where displays[index].kind == .waiting {
             out[row.part] = card.feeders(of: row).map { step in
-                ChecklistLine.make(step: step, state: card.steps[step.id], ended: nil, live: true,
+                let line = ChecklistLine.make(step: step, state: card.steps[step.id], ended: nil, live: true,
                                               liveLine: model.stepLive[step.stepTaskID],
                                               asking: StepChecklistView.asks(model.pendingApprovals, step.stepTaskID),
                                               loop: StepChecklistView.round(card.steps[step.id],
                                                                             model.standingWork[card.taskID]))
+                return (line, line.isRunning && shown.insert(step.id).inserted)
             }
         }
         return out
@@ -289,6 +305,8 @@ struct CardRowView: View {
     /// The request ended: a done part is only what it came to, no title (re.notch.parts, PartsList folded).
     var folded = false
     @ObservedObject var model: NotchModel
+    /// APP-888: the step task id whose live picture this part shows while its step works; nil: none.
+    var watch: String? = nil
 
     var body: some View {
         // folded, the line is FERB's own text view (no baseline of its own): the glyph sits on its first line by hand
@@ -306,7 +324,12 @@ struct CardRowView: View {
                 }
             }
             Spacer(minLength: 0)
-            // no live picture in a card: the pictures are in the work row at the chat's foot (the owner, 2026-12-04, APP-1180)
+            // APP-888: a working part's own live picture at its right, as the lab draws it (re.notch.parts "Working")
+            if let watch {
+                RowPreview(model: model, preview: model.preview(task: row.taskID, worker: watch), label: row.label,
+                           task: row.taskID)
+                    .alignmentGuide(.firstTextBaseline) { $0[.top] + 12 }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -461,5 +484,60 @@ struct AnswerLinesView: View {
         if note != nil || !lines.isEmpty {
             NativeMessageText(MarkdownTextAttributes.annotations(note: note, lines: lines))
         }
+    }
+}
+
+
+/// APP-888 (owner 2026-11-11: "shoud we add one to each in their rows as they start streaming???"), back on the owner's
+/// word of 2026-12-05 ("didnt i had a per row live preview for tasks in multi step things??? ... FIX THAT TOO"): a working
+/// part of a request in parts shows its own step's live picture (`tasks.preview` with the part's step task id, DMN-404),
+/// the work row's round picture in the redesign's look (RoundTaskPicture), at the part's right as the lab draws it. Live
+/// only while the chat shows and isn't stepped aside (APP-407); while it is on screen the work row leaves its task's
+/// picture out (APP-891). APP-912: a click opens the work row's short view (TaskShortView, hidden from screen sharing,
+/// APP-406) for this step, with its Detach activity window. A request with one ask keeps its picture in the work row
+/// only (APP-1180).
+struct RowPreview: View {
+    @ObservedObject var model: NotchModel
+    let preview: TaskPreview
+    let label: String
+    /// The task whose work-row picture this part stands for while it is on screen (APP-891).
+    var task: String = ""
+    @State private var id = UUID()
+    @State private var onScreen = false
+    @State private var open = false
+
+    /// The step task id a part watches: one whose step is working now (starting, running, retrying, checking); none
+    /// for a part answered at once or already settled.
+    static func watch(_ row: CardRow, _ display: RowDisplay) -> String? {
+        guard let step = row.stepTaskID, !step.isEmpty, !row.direct, !row.isSettled,
+              [.starting, .running, .retrying, .checking, .working].contains(display.kind) else { return nil }
+        return step
+    }
+
+    /// The step this picture shows, as the short view and its window take it.
+    var subject: PreviewSubject { PreviewSubject(taskID: preview.taskID, step: preview.worker, label: label) }
+
+    var body: some View {
+        Button { open = true } label: {
+            RoundTaskPicture(preview: preview, active: model.expanded && !model.isYielded)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .pointingHand()
+        .help(label)
+        .accessibilityLabel("Live preview of " + label)
+        .accessibilityHint("Shows it larger")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            TaskShortView(model: model, subject: subject) { open = false }
+                .background(TaskPreviewWindow(model: model, hidesFromCapture: true))
+        }
+        .onChange(of: model.previewDismissalRevision) { _, _ in open = false }
+        .onChange(of: model.expanded) { _, expanded in if !expanded { open = false } }
+        // APP-891: while this part's picture is on screen in the open chat, the work row leaves its task out
+        .background(OnScreenReader { visible in onScreen = visible })
+        .onChange(of: onScreen && model.expanded && !model.isYielded, initial: true) { _, shown in
+            model.rowPreview(id, task: task, onScreen: shown)
+        }
+        .onDisappear { model.rowPreview(id, task: task, onScreen: false) }
     }
 }

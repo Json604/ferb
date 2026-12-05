@@ -137,7 +137,7 @@ sealed interface Sheet {
     data class Live(val taskId: String) : Sheet
 
     /** A running task's short view (kb PHN-725; FERB.app's TaskShortView): its picture, title and line, Watch live, Stop. */
-    data class Task(val taskId: String) : Sheet
+    data class Task(val taskId: String, val worker: String? = null) : Sheet
 
     /** The review of what FERB learned (MEM-485: the day's note's Review): the list, as the Mac's To check. */
     data object Review : Sheet
@@ -632,6 +632,13 @@ class FerbViewModel(
     val thumbnails = com.ferb.app.model.Thumbnails(viewModelScope, api)
     private val workRowShows = MutableStateFlow<List<String>>(emptyList())
 
+    /** The card rows on screen with their own pictures, by row (kb PHN-726; FERB.app's RowPreview): their keys. */
+    private val rowPictureKeys = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+
+    /** The tasks whose card rows show their pictures now: the work row leaves their circles out (APP-891). */
+    val tasksWithRowPictures: StateFlow<Set<String>> = rowPictureKeys.map { m -> m.values.flatten().mapTo(HashSet()) { it.substringBefore('\u001F') } }
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptySet())
+
     /** Key places' files the owner opened in another app: they go when he is back in FERB (PHN-11). */
     private val openedKeyFiles = HashSet<String>()
 
@@ -667,9 +674,14 @@ class FerbViewModel(
             hiddenBoxes.map { it.isNotEmpty() }.collect { _mustSecure.value = it }
         }
         viewModelScope.launch {
-            // the work row's pictures: while it shows, the app unlocked and in front, and the path carries pictures; the
-            // only live pictures in the chat, a request's slip shows none (APP-1180)
-            combine(workRowShows, session.locked, session.front, api.link) { keys, locked, front, l ->
+            // the work row's pictures: while it shows, the app unlocked and in front, and the path carries pictures
+            // the rows' own pictures first, then the work row's for the tasks no row shows (APP-891); at most 4
+            val wanted = combine(workRowShows, rowPictureKeys) { ids, rows ->
+                val r = rows.values.flatten()
+                val taken = r.mapTo(HashSet()) { it.substringBefore('\u001F') }
+                r + ids.filter { it !in taken }
+            }
+            combine(wanted, session.locked, session.front, api.link) { keys, locked, front, l ->
                 val bulk = l?.phase == LinkPhase.ONLINE && l.bulkAllowed && l.path != LinkPath.PUBLIC_RELAY
                 if (!locked && front && bulk) keys else emptyList()
             }.distinctUntilChanged().collect { thumbnails.show(it) }
@@ -1012,15 +1024,19 @@ class FerbViewModel(
     private suspend fun apply(read: TranscriptView?, statusOnly: Boolean = false) = applying.withLock {
         val view = if (statusOnly) lastView else read
         lastView = view
-        val status = api.lastStatus()
+        // the questions the Mac said no longer wait stay closed here till its chat says more of them (kb PHN-108)
+        val chatQuestions = view?.questions?.let { q -> q + lastTemporary?.takeIf { it.on }?.transcript?.questions.orEmpty() }
+        val closed = com.ferb.app.model.NotWaiting.still(prefs.notWaiting, chatQuestions, api.lastStatus()).also { prefs.notWaiting = it }.keys
+        val status = com.ferb.app.model.NotWaiting.strip(api.lastStatus(), closed)
+        val asked = view?.let { v -> if (closed.isEmpty()) v else v.copy(questions = v.questions.filterNot { it.approvalId in closed }) }
         // a temporary chat's questions and tasks (the status's rows marked `temporary`) show only in its own view
         val normal = status?.let { s -> s.copy(questions = s.questions.filterNot { it.temporary }, running = s.running.filterNot { it.temporary }) }
         val temporary = lastTemporary?.takeIf { it.on }?.let { t ->
             val own = status?.let { s -> s.copy(questions = s.questions.filter { it.temporary }, running = s.running.filter { it.temporary }) }
             // his message on its way is his outbox row at its end, as in the chat (APP-1126), until the Mac's chat holds it
             val sending = temporarySending?.takeIf { p -> ChatModel.said(t.transcript, p.item.text) <= p.before }
-            val shown = sending?.let { p -> t.transcript.copy(outbox = listOf(p.item)) } ?: t.transcript
-            TemporaryUi(t.id, ChatModel.rows(shown), Questions.withContext(Questions.merged(Questions.open(t.transcript.questions), own), status, t.transcript.items),
+            val shown = (sending?.let { p -> t.transcript.copy(outbox = listOf(p.item)) } ?: t.transcript).let { v -> if (closed.isEmpty()) v else v.copy(questions = v.questions.filterNot { it.approvalId in closed }) }
+            TemporaryUi(t.id, ChatModel.rows(shown), Questions.withContext(Questions.merged(Questions.open(t.transcript.questions.filterNot { it.approvalId in closed }), own), status, t.transcript.items),
                 com.ferb.app.model.RunningModel.of(t.transcript, own, null), com.ferb.app.model.Requests.of(shown))
         }
         // everything made from the whole transcript is made off the main thread: on a long chat it is many
@@ -1029,8 +1045,8 @@ class FerbViewModel(
         // A short chat is made where it is (well under a millisecond; no hop, so a test's main looper sees it at once).
         val make = {
             // with the task's title FERB.app shows under each card's header (kb PHN-855)
-            val questions = Questions.withContext(Questions.merged(view?.let { Questions.open(it.questions) }.orEmpty(), normal), status, view?.items.orEmpty())
-            Made(questions, WorkModel.of(view, ""), ChatModel.rows(view), com.ferb.app.model.RunningModel.of(view, normal, _ui.value.macTasks), ChatModel.days(view, zone),
+            val questions = Questions.withContext(Questions.merged(asked?.let { Questions.open(it.questions) }.orEmpty(), normal), status, view?.items.orEmpty())
+            Made(questions, WorkModel.of(asked, ""), ChatModel.rows(asked), com.ferb.app.model.RunningModel.of(view, normal, _ui.value.macTasks), ChatModel.days(view, zone),
                 com.ferb.app.model.Requests.of(view))
         }
         val made = if ((view?.items?.size ?: 0) > OFF_MAIN_ENTRIES) withContext(io) { make() } else make()
@@ -1226,6 +1242,7 @@ class FerbViewModel(
                 macPending = false; _ui.update { it.copy(needsMacUnlock = false, macNeed = null) }
                 // opened without the prompt (kb PHN-846): the Mac's word on this phone, which no unlock read
                 if (macInfoDue) { macInfoDue = false; afterMacUnlock() }
+                checkWaiting()
             }
         }
     }
@@ -2319,14 +2336,42 @@ class FerbViewModel(
         answered(approvalId, flow.answer(approvalId, input, upfront))
     }
 
-    private fun answered(approvalId: String, r: Answered) {
+    private suspend fun answered(approvalId: String, r: Answered) {
         when (r) {
             Answered.Sent -> refresh()
             Answered.NotSent -> Unit
             Answered.NeedsPairingAgain ->
                 note(Note(if (_ui.value.keys?.updateFingerprint == true) R.string.answer_needs_fingerprint else R.string.answer_needs_pairing))
-            is Answered.Failed -> failed(r.error)
+            is Answered.Failed -> if (r.error.linkCode == com.ferb.app.model.NotWaiting.CODE) notWaiting(approvalId) else failed(r.error)
         }
+    }
+
+    /**
+     * The Mac refused his answer because the question no longer waits (kb PHN-108: answered on the Mac, or ended): its
+     * card closes at once and stays closed till the Mac's chat says more of it ([com.ferb.app.model.NotWaiting]), with
+     * one short line.
+     */
+    private suspend fun notWaiting(approvalId: String) {
+        val items = lastView?.questions?.let { q -> q + lastTemporary?.transcript?.questions.orEmpty() }
+        prefs.notWaiting = com.ferb.app.model.NotWaiting.close(prefs.notWaiting, approvalId, items)
+        note(Note(R.string.question_gone))
+        apply(null, statusOnly = true)
+    }
+
+    /**
+     * After the chat synced (the app opened, the link back): the Mac's list of what waits, read now, closes every open
+     * question of the chat it doesn't hold (kb PHN-108): one answered on the Mac while this phone was away, or whose
+     * entry the Mac's chat left open. One cheap call, only when the chat holds an open question.
+     */
+    private suspend fun checkWaiting() {
+        val items = (api.transcript() as? Outcome.Ok)?.value?.questions?.let { q -> q + lastTemporary?.transcript?.questions.orEmpty() } ?: return
+        if (items.none { it.open && it.approvalId != null && it.approvalId !in prefs.notWaiting }) return
+        val status = (api.status() as? Outcome.Ok)?.value ?: return
+        val stale = com.ferb.app.model.NotWaiting.unlisted(items, status).filter { it !in prefs.notWaiting }
+        if (stale.isEmpty()) return
+        AppLog.i("questions no longer waiting on the Mac: ${stale.size}")
+        prefs.notWaiting = stale.fold(prefs.notWaiting) { m, id -> com.ferb.app.model.NotWaiting.close(m, id, items) }
+        refresh()
     }
 
     /**
@@ -2472,17 +2517,24 @@ class FerbViewModel(
     /** The pictures FERB showed in its answers, by id: only those the Mac gave (none while locked or on the shared relay). */
     val shownPictures: StateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>> = _shownPictures
     private val picturesAsked = mutableSetOf<String>()
+    private val _picturesGone = MutableStateFlow<Set<String>>(emptySet())
+    /**
+     * The pictures FERB showed that the Mac no longer holds (they live in its memory only, ORCH-807: its restart lost
+     * them): the answer draws their place with the Mac's line, "This picture is no longer available."
+     */
+    val picturesGone: StateFlow<Set<String>> = _picturesGone
 
     /**
      * Asks the Mac for a picture FERB showed (when its answer is drawn), once per id; null (the Mac no longer holds it)
-     * or refused (the shared relay) leaves it undrawn; a failure to reach the Mac asks again the next time it is drawn.
+     * is said where the picture was, as FERB.app says it; refused (the shared relay) leaves it undrawn, as before; a
+     * failure to reach the Mac asks again the next time it is drawn.
      */
     fun askPicture(id: String) {
         if (id.isEmpty() || !picturesAsked.add(id)) return
         viewModelScope.launch {
             when (val r = withContext(io) { api.picture(id) }) {
                 is Outcome.Ok -> {
-                    val p = r.value ?: return@launch
+                    val p = r.value ?: run { _picturesGone.update { it + id }; return@launch }
                     val image = withContext(io) { android.graphics.BitmapFactory.decodeByteArray(p.bytes, 0, p.bytes.size)?.asImageBitmap() } ?: return@launch
                     _shownPictures.update { (it + (id to image)).entries.toList().takeLast(GIVEN_PICTURES_KEPT).associate { e -> e.key to e.value } }
                 }
@@ -2798,11 +2850,11 @@ class FerbViewModel(
     }
 
     /** A running task's short view (kb PHN-725): its larger picture comes from the same live preview as Watch live. */
-    fun showTask(taskId: String?) {
+    fun showTask(taskId: String?, worker: String? = null) {
         if (taskId == null) return
-        _sheet.value = Sheet.Task(taskId)
+        _sheet.value = Sheet.Task(taskId, worker)
         val l = api.link.value
-        if (l?.path != LinkPath.PUBLIC_RELAY && !(l?.phase == LinkPhase.ONLINE && !l.bulkAllowed)) live.start(taskId)
+        if (l?.path != LinkPath.PUBLIC_RELAY && !(l?.phase == LinkPhase.ONLINE && !l.bulkAllowed)) live.start(taskId, worker)
     }
 
     /** The work row is on screen with these tasks' pictures (empty: it went): kb PHN-725. */
@@ -2830,6 +2882,11 @@ class FerbViewModel(
         dismissedAlerts.add(id)
         showAlerts(_ui.value.status)
         viewModelScope.launch { api.dismissAlert(id) }
+    }
+
+    /** A card on screen with its rows' pictures ([keys]: Thumbnails.key of task and step); empty: it went (kb PHN-726). */
+    fun rowPictures(row: String, keys: List<String>) {
+        rowPictureKeys.update { m -> if (keys.isEmpty()) m - row else m + (row to keys) }
     }
 
     /** The Mac's window closed under the preview: unlock (one prompt) and watch again. */

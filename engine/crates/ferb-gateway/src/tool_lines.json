@@ -62,6 +62,7 @@
   "mac.volume": "Read or set the Mac's volume, or mute it. Use when the owner asks about the sound level.",
   "mac.focus": "Turn Do Not Disturb on or off with the owner's shortcuts. Use when the owner wants quiet or notifications back.",
   "mac.reveal": "Show a file or folder in Finder, bringing Finder forward. Use when the owner wants to see where an item is.",
+  "mac.paste_files": "Paste files into an app in the background, the clipboard put back after. Use instead of an app's Open or attach dialog.",
   "audio.listen": "Hear what an app or a tab is playing and get a timed transcript. Use when the task needs what a video, call or song says.",
   "shell.run": "Run a shell command and wait for it. Use for command-line work: files, git, scripts, searches with mdfind.",
   "shell.start": "Start a long shell command and get its id at once. Use for builds, downloads or servers that take a while.",

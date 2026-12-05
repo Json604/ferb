@@ -320,7 +320,7 @@ final class AppScreensTests: XCTestCase {
         for sheet: AppSheet in [.live(taskId: "t"), .camera] {
             XCTAssertTrue(RootView.coversPage(sheet), "\(sheet)")
         }
-        for sheet: AppSheet? in [nil, .profile, .settings, .task(taskId: "t")] {
+        for sheet: AppSheet? in [nil, .profile, .settings, .task(taskId: "t", worker: nil)] {
             XCTAssertFalse(RootView.coversPage(sheet), "\(String(describing: sheet)): a sheet with the page showing above it")
         }
         let root = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()

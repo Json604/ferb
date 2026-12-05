@@ -73,14 +73,20 @@ public struct SentThingsBubble: View {
     /// A tap on a thing (by its place in `things`) or a piece (in `pieces`): the chat's viewer (the owner, 2026-12-05).
     var onThing: ((Int) -> Void)? = nil
     var onPiece: ((Int) -> Void)? = nil
+    /// Each thing's and piece's mark (`viewerOrigin`), by its place: the viewer grows out of the one tapped.
+    var thingOrigin: ((Int) -> String)? = nil
+    var pieceOrigin: ((Int) -> String)? = nil
     public init(_ text: String, things: [SentThing], pieces: [GivenPiece] = [], quote: QuoteShown? = nil,
-                onThing: ((Int) -> Void)? = nil, onPiece: ((Int) -> Void)? = nil) {
+                onThing: ((Int) -> Void)? = nil, onPiece: ((Int) -> Void)? = nil,
+                thingOrigin: ((Int) -> String)? = nil, pieceOrigin: ((Int) -> String)? = nil) {
         self.text = text
         self.things = things
         self.pieces = pieces
         self.quote = quote
         self.onThing = onThing
         self.onPiece = onPiece
+        self.thingOrigin = thingOrigin
+        self.pieceOrigin = pieceOrigin
     }
 
     public var body: some View {
@@ -99,14 +105,18 @@ public struct SentThingsBubble: View {
                         ForEach(pictures, id: \.offset) { i, p in
                             SentPicture(thing: p).frame(width: alone ? 240 : 117, height: alone ? 160 : 117)
                                 .clipShape(PhoneRadius.shape(PhoneRadius.chip))
+                                .viewerOrigin(thingOrigin?(i), radius: PhoneRadius.chip)
                                 .pressable(onThing.map { o in { o(i) } }, label: p.name)
                         }
                     }
                 }
                 // an address or a paste before the documents, as the lab's "Several things" lists them
-                ForEach(Array(pieces.enumerated()), id: \.offset) { i, p in GivenPieceTile(piece: p).pressable(onPiece.map { o in { o(i) } }) }
+                ForEach(Array(pieces.enumerated()), id: \.offset) { i, p in
+                    GivenPieceTile(piece: p).viewerOrigin(pieceOrigin?(i), radius: PhoneRadius.chip).pressable(onPiece.map { o in { o(i) } })
+                }
                 ForEach(others, id: \.offset) { i, o in
-                    AttachmentChip(o.name, detail: o.detail, owner: true).pressable(onThing.map { t in { t(i) } }, label: o.name)
+                    AttachmentChip(o.name, detail: o.detail, owner: true).viewerOrigin(thingOrigin?(i), radius: PhoneRadius.chip)
+                        .pressable(onThing.map { t in { t(i) } }, label: o.name)
                 }
                 if !text.isEmpty {
                     Text(text).phone(.body, .black).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
@@ -318,10 +328,19 @@ public struct TaskCard: View {
     var status: String? = nil
     var footer: String? = nil
     var footerLines: [String] = []
+    /// Not from the lab (kb PHN-726): which parts show their own live picture (FERB.app's RowPreview), its picture once
+    /// one came, and what a tap on it does.
+    var watching: [Bool] = []
+    var pictures: [UIImage?] = []
+    var onPicture: ((Int) -> Void)? = nil
     @Environment(\.onFerb) private var onFerb
 
     public init(headline: String, progress: String, parts: [PlanPart], watchTitle: String = "Watch live", stopTitle: String = "Stop",
-                onWatch: (() -> Void)? = nil, onStop: (() -> Void)? = nil, status: String? = nil, footer: String? = nil, footerLines: [String] = []) {
+                onWatch: (() -> Void)? = nil, onStop: (() -> Void)? = nil, status: String? = nil, footer: String? = nil, footerLines: [String] = [],
+                watching: [Bool] = [], pictures: [UIImage?] = [], onPicture: ((Int) -> Void)? = nil) {
+        self.watching = watching
+        self.pictures = pictures
+        self.onPicture = onPicture
         self.status = status
         self.footer = footer
         self.footerLines = footerLines
@@ -342,8 +361,8 @@ public struct TaskCard: View {
                 Text(progress).phone(.note, CardInk(onFerb).secondary).monospacedDigit()
             }
             .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
-            ForEach(Array(parts.enumerated()), id: \.offset) { _, p in
-                part(p)
+            ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
+                part(p, watching: i < watching.count && watching[i], picture: i < pictures.count ? pictures[i] : nil, index: i)
                     .background(p.kind == .running ? CardInk(onFerb).fill : .clear, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
             if let status {
@@ -368,7 +387,7 @@ public struct TaskCard: View {
         .background(CardInk(onFerb).card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
-    private func part(_ p: PlanPart) -> some View {
+    private func part(_ p: PlanPart, watching: Bool = false, picture: UIImage? = nil, index: Int = 0) -> some View {
         let (kind, title) = (p.kind, p.title)
         return HStack(alignment: .top, spacing: 12) {
             Mark(kind: kind)
@@ -393,6 +412,16 @@ public struct TaskCard: View {
                 }
             }
             Spacer(minLength: 0)
+            if watching {
+                // the row's own live picture (FERB.app's RowPreview: 22 points, the amber ring, no dot)
+                Button { onPicture?(index) } label: {
+                    Group { if let picture { Image(uiImage: picture).resizable().scaledToFill() } else { Ink.darkFill } }
+                        .frame(width: 26, height: 26).clipShape(Circle())
+                        .overlay(Circle().stroke(Ink.amber.opacity(0.65), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Live preview of \(title)")
+            }
         }
         .padding(10)
         .accessibilityElement(children: .combine)

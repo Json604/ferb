@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
@@ -117,9 +118,9 @@ class ViewerTest {
         }
     }
 
-    private fun shoot(name: String) {
+    private fun shoot(name: String, settle: Boolean = true) {
         compose.mainClock.autoAdvance = false
-        repeat(40) { compose.mainClock.advanceTimeByFrame() }
+        if (settle) repeat(40) { compose.mainClock.advanceTimeByFrame() }
         compose.onNodeWithTag("phone").captureRoboImage("src/test/screenshots/$name", roborazziOptions = ScreenShotsTest.options)
         System.getenv("FERB_VIEWER_SHOTS")?.let { dir ->
             compose.onNodeWithTag("phone").captureRoboImage(File(dir, name).path, roborazziOptions = ScreenShotsTest.options)
@@ -240,6 +241,70 @@ class ViewerTest {
         until("its bytes") { vm.transfers.list.value.firstOrNull()?.phase == Phase.DONE }
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag("viewer-text").assertIsDisplayed() }.isSuccess }
         shoot("viewer-text.png")
+    }
+
+    /** Where the node tagged [tag] is drawn now. */
+    private fun at(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    // The owner, 2026-12-05: "i didnt wanted an abrupt open ... it shoudl be smooth expanded transition with curved
+    // borders": the box grows out of the tile he tapped, and shrinks back into it when it closes.
+    // decision: PHN-894, PHN-896, APP-1227
+    @Test
+    fun the_viewer_grows_out_of_the_tile_he_tapped_and_shrinks_back_into_it() {
+        phone.fetchBytes = beach()
+        phone.pictures = mapOf("/Users/o/Pictures/beach.png" to phone.fetchBytes)
+        val row = sent("beach.png", "/Users/o/Pictures/beach.png", "picture", phone.fetchBytes.size.toLong())
+        compose.setContent { Frame(listOf(row, ChatRow.Ferb("f", "Got it. That's the one from Sunday."))) }
+        until("the tile") { runCatching { compose.onNodeWithContentDescription("beach.png", substring = true).assertIsDisplayed() }.isSuccess }
+        until("its small picture") { vm.givenPictures.value.isNotEmpty() }
+        val tile = compose.onNodeWithContentDescription("beach.png", substring = true).fetchSemanticsNode().boundsInRoot
+        // its bytes held on their way, so the frame drawn mid-open is the same every run
+        phone.fetchGate = kotlinx.coroutines.CompletableDeferred()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("beach.png", substring = true).performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        val early = at("chat-viewer")
+        // a few frames in it is still about the tile's size, where the tile is
+        assertTrue("starts near the tile's size: $early vs $tile", early.width < tile.width * 1.6f && early.height < tile.height * 1.8f)
+        assertTrue("starts where the tile is: $early vs $tile", early.overlaps(tile))
+        compose.mainClock.advanceTimeBy(100)
+        shoot("viewer-opening.png", settle = false)
+        val mid = at("chat-viewer")
+        assertTrue("grows: $mid after $early", mid.width > early.width && mid.height > early.height)
+        compose.mainClock.advanceTimeBy(1_000)
+        val whole = at("chat-viewer")
+        assertTrue("then fills the chat: $whole", whole.width > mid.width && whole.height > mid.height && whole.width > tile.width * 1.5f)
+        // × shrinks it back into the tile, then it is gone
+        compose.onNodeWithTag("viewer-close").performClick()
+        assertNull(vm.viewer.value)
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeBy(150)
+        val going = at("chat-viewer")
+        assertTrue("shrinks toward the tile: $going", going.width < whole.width && going.overlaps(tile))
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithTag("chat-viewer").assertDoesNotExist()
+    }
+
+    // A picture FERB showed that the Mac no longer holds (it lives in the daemon's memory only, ORCH-807; a restart
+    // loses it): its place with FERB.app's own line, as the Mac draws it (the owner, 2026-12-05: "on phone there is no
+    // error message like this, shouldnt there be???")
+    // decision: ORCH-807
+    // decision: PHN-894, PHN-896
+    @Test
+    fun a_picture_the_mac_no_longer_holds_says_so_where_it_was() {
+        val answer = com.ferb.app.model.AnswerUi(true, com.ferb.design.components.plainBlocks("Here is the back room."),
+            "Here is the back room.", null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null,
+            pictures = listOf(com.ferb.app.model.PictureShown("pic-gone", "The back room")))
+        val rows = listOf(ChatRow.Owner("o1", "What does the back room look like?", emptyList(), null), ChatRow.Answer("o1:answer", answer))
+        compose.setContent { Frame(rows) }
+        until("the Mac's answer") { "pic-gone" in vm.picturesGone.value }
+        assertTrue(phone.calls.contains("shown:pic-gone"))
+        compose.onNodeWithText("This picture is no longer available.").assertIsDisplayed()
+        compose.onNodeWithTag("picture-gone:pic-gone").assertIsDisplayed()
+        shoot("answer-picture-gone.png")
+        // it is never offered to the viewer
+        assertFalse(vm.shownPictures.value.containsKey("pic-gone"))
     }
 
     @Test

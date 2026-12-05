@@ -4932,3 +4932,23 @@ words = "i dont want the sending ro any other actiivity loader box under my mess
 words_source = "Owner 2026-12-05, then his answers on what still shows."
 rule = "Refines PHN-401, PHN-691, PHN-756. Going: no line, spinner or dimming. A real wait (Mac asleep, out of reach past 10 s, the phone's unlock) says so quietly with Cancel; a failure says Not sent with Try again and Remove. Files going: a ring on each file, a tap stops it."
 paths = ["apps/android/app/src/main/kotlin/com/ferb/app/ui/Main.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppUI/Tabs.swift"]
+
+[PHN-896]
+title = "A phone closes a question the Mac no longer waits on, and says when a shown picture is gone"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "FIX FIOR BOTH THE PHONES FULY IN CODE - btw the question is still there on my phone / on phone there is no error message like this, shouldnt there be???"
+words_source = "Owner 2026-12-05: a question answered on the Mac stayed asked on his phone and its answer was refused; a gone picture showed no words on the phone."
+rule = "After each sync both phones ask the Mac which questions still wait; one that doesn't is closed in the chat and its notification removed, never answered. A picture the Mac no longer holds shows the Mac's gone line in its place."
+paths = ["apps/android/app/src/main/kotlin/com/ferb/app/model/NotWaiting.kt", "apps/ios/Packages/FerbApp/Sources/FerbAppModel/NotWaiting.swift"]
+
+[PHN-897]
+title = "The pull for earlier messages says what to do now: pull, keep holding, let go"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "the scrol and hold to see earlier in phones keep the same 'earlier message' text. shodlnt it change beased on state??? earler -> hold -> leave sometihng like that???"
+words_source = "Owner 2026-12-05, of the held pull at the top of today's chat on both phones."
+rule = "Refines PHN-867. The mark's words follow the pull: \"Earlier messages\" while pulling, \"Keep holding\" while the ring fills, \"Let go to see them\" once it is full."
+paths = ["apps/android/design/src/main/kotlin/com/ferb/design/components/HoldPull.kt", "apps/ios/Packages/FerbDesign/Sources/FerbDesign/HoldPull.swift"]

@@ -191,23 +191,21 @@ final class GivenShotsTests: XCTestCase {
             model.session.draft = "Check the lease allows a sign outside."
             return model
         }
-        let picture = composer("open-picture")
-        picture.toggleShownFile(f.photo)
-        try open(picture, "re.given.open--a-picture")
-
-        let document = composer("open-document")
-        document.toggleShownFile(f.pdf)
-        try open(document, "re.given.open--a-document")
-
-        let link = composer("open-link")
-        let id = holdLink(link, .read, picture: NSImage(contentsOf: f.dusk))
-        link.toggleShownPaste(id)
-        try open(link, "re.given.open--a-link")
-
+        // a picture, a document or a link waiting here opens as a sent one does (the viewer's box over the chat,
+        // FileViewerShotsTests; the browser): only a long paste opens above the row, to edit
         let paste = composer("open-paste")
         paste.holdPaste((0..<48).map { "Hi all, a few notes before Thursday, line \($0 + 1)." }.joined(separator: "\n"), at: 0)
         paste.toggleShownPaste(paste.heldPastes.last!.id)
         try open(paste, "re.given.open--a-long-paste")
+
+        // the chat at its narrowest, a paste with a long unbroken line and a long name beside it: nothing runs wider
+        // than the chat or pushes it sideways
+        let narrow = composer("open-paste-narrow")
+        narrow.availableSurfaceSize = CGSize(width: 360, height: 900)
+        narrow.holdPaste(String(repeating: "https://lanternkitchen.example/menus/autumn/", count: 6) + "\n"
+                         + (0..<40).map { "Line \($0 + 1) of the brief." }.joined(separator: "\n"), at: 0)
+        narrow.toggleShownPaste(narrow.heldPastes.last!.id)
+        try open(narrow, "re.given.open--a-long-paste-narrow")
     }
 
     // MARK: re.given.drop

@@ -342,20 +342,35 @@ impl CallHooks for RealHooks {
         args: &'a Args,
         grant: &'a RunGrant,
         root: &'a str,
-    ) -> BoxFuture<'a, ()> {
+    ) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             let limit = Duration::from_secs_f64(POINT_TIMEOUT_S);
             let Ok(Ok(Some(p))) = tokio::time::timeout(limit, tool.point(args, grant)).await else {
-                return; // never delays or fails the action
+                return false; // never delays or fails the action
             };
             let rect: Vec<Value> = p.rect.iter().map(|v| json!(*v)).collect();
-            let data = json!({"task_id": root, "worker_id": grant.worker_id, "kind": p.kind, "rect": rect,
-                              "display": p.display});
+            let mut data = json!({"task_id": root, "worker_id": grant.worker_id, "kind": p.kind, "rect": rect,
+                                  "display": p.display});
+            // the element's own place wasn't known: the rect is the on-screen window the act goes to (FERB's cursor
+            // goes to its centre); an element's point keeps exactly its earlier fields
+            if p.whole_window {
+                data["at"] = json!("window");
+            }
             (self.parts.publish)(
                 "cursor.point",
                 data.as_object().cloned().unwrap_or_default(),
             );
+            true
         })
+    }
+
+    fn point_done(&self, grant: &RunGrant, root: &str) {
+        // no rect, so a client that reads only points passes it by; FERB.app's cursor rests where it acted
+        let data = json!({"task_id": root, "worker_id": grant.worker_id, "phase": "done"});
+        (self.parts.publish)(
+            "cursor.point",
+            data.as_object().cloned().unwrap_or_default(),
+        );
     }
 
     fn screen_before<'a>(

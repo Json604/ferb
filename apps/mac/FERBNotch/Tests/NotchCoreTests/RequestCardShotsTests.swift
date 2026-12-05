@@ -85,7 +85,7 @@ final class RequestCardShotsTests: XCTestCase {
 
     // MARK: Working, the card's only words its acknowledgement
 
-    // decision: APP-1210
+    // decision: APP-1224
     func testWorkingWithOnlyTheAcknowledgement() throws {
         let working = model("ack-working")
         var archive = ConversationArchive()
@@ -124,7 +124,7 @@ final class RequestCardShotsTests: XCTestCase {
 
     // MARK: Stopped, with no answer
 
-    // decision: APP-1210
+    // decision: APP-1224
     func testStoppedWithNoAnswer() throws {
         let newest = model("stopped-newest")
         var archive = ConversationArchive()

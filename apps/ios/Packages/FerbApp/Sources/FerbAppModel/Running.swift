@@ -92,10 +92,13 @@ public final class Thumbnails {
 
     public init(api: PhoneApi, everyMs: UInt64 = Thumbnails.everyMs) { self.api = api; self.everyMs = everyMs }
 
-    /// The most pictures asked for at once (kb PHN-726; the work row shows two): a bound on what they cost.
+    /// The most pictures asked for at once (the work row's two and the card rows on screen): a bound on what they cost.
     public static let most = 4
 
-    /// Watches exactly `keys`, task ids (at most `most`); an empty list stops everything and drops every picture.
+    /// A picture's key: the task's (the step that acted last), or one step's (`worker`, a card row's step task id).
+    public static func key(_ taskId: String, _ worker: String? = nil) -> String { worker.map { taskId + "\u{1F}" + $0 } ?? taskId }
+
+    /// Watches exactly `keys` (at most `most`); an empty list stops everything and drops every picture.
     public func show(_ keys: [String]) {
         let want = Set(keys.prefix(Self.most))
         for (id, l) in running where !want.contains(id) { l?.stop(); running[id] = nil }
@@ -106,7 +109,11 @@ public final class Thumbnails {
             running[id] = .some(nil)
             let sink = Sink(self, id: id, generation: gen)
             Task {
-                switch await api.watchThumbnail(taskId: id, everyMs: everyMs, sink: sink) {
+                let parts = id.split(separator: "\u{1F}", maxSplits: 1).map(String.init)
+                let asked = parts.count == 2
+                    ? await api.watchStepThumbnail(taskId: parts[0], worker: parts[1], everyMs: everyMs, sink: sink)
+                    : await api.watchThumbnail(taskId: id, everyMs: everyMs, sink: sink)
+                switch asked {
                 case .ok(let l): if gen == generation, running[id] != nil { running[id] = l } else { l.stop() }
                 case .failed: running[id] = nil
                 }

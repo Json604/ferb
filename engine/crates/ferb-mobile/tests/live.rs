@@ -347,7 +347,7 @@ fn a_one_part_task_says_what_it_does_now() {
 }
 
 /// A running card's one status line, as FERB.app's (`CardStatusLine`): "0 of 2 done · 1 running · 1 waiting".
-// decision: PHN-726
+// decision: APP-1225
 #[test]
 fn a_running_card_has_the_macs_status_line() {
     let mut set = EntrySet::new();

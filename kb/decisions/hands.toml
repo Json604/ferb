@@ -2934,3 +2934,15 @@ rule = "For APP-1192, DMN-627. Files a request moved go back only while each is 
 why = "Rule 3: code enforces where and what. Nothing is replaced or deleted by an Undo, and what can't go back whole is said (how many files changed), never half done."
 paths = ["engine/crates/ferb-fs/src/undo.rs", "engine/crates/ferb-fs/src/recovery.rs", "engine/crates/ferbd/src/compose/file_undo.rs"]
 evidence = "ferb-fs tests/undo.rs (back and again, changed or moved since, a closed path moves nothing, the Bin and back, a changed made file left); ferb-daemon tests/a_undo.rs through the calls."
+
+[HAND-736]
+title = "FERB tries every background route it has before asking for the screen; files go to an app by paste"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "lets build in general for ferb to use any shortcut or easy method it has, I DONT WANNA STOP IT"
+words_source = "Owner 2026-12-05, after a WhatsApp attach asked for the screen because the app's Open panel (another process) refused background input; to the clipboard-paste proposal."
+rule = "Refines HAND-733. Before a screen question the worker tries the step's background routes (menu items, keys to the app, a whole value, mac.paste_files, mac.open); a first screen request with no route gets them named once, a repeat asks. mac.paste_files hands an app files by a background paste and puts the clipboard back."
+why = "The worker had no background way to give an app a file, and asked for the screen at the first failed key."
+paths = ["engine/crates/ferb-mac-hands/src/paste.rs", "engine/runtime/orchestrator/prompts/worker.md"]
+evidence = "ferb-mac-hands element_actions.rs (paste and background_first tests); ferb-gateway catalog.rs paste_files_checks_its_arguments; ferbd every_tool_through_the_program.rs."

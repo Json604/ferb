@@ -883,6 +883,25 @@ impl Mac {
                 .map(|a| (a.name, a.bundle_id))
                 .collect()
         }));
+        // HAND-736: mac.paste_files' clipboard, the Mac's own only (without it the tool refuses before anything); its
+        // files found as the file tools find them; FERB's writes marked so perception never takes them for the
+        // owner's copy
+        if native_on {
+            let home = p.user_home().to_string_lossy().into_owned();
+            tools.paste = Some(Arc::new(ferb_mac_hands::paste::PasteParts {
+                board: Arc::new(native::pasteboard::NativeFileBoard),
+                access: Arc::new(native::small::clipboard_access),
+                resolve: Arc::new(move |path: &str, workspace: &str| {
+                    ferb_fs::files::resolve(path, workspace, &home, true).map_err(|e| match e {
+                        ferb_fs::files::Fail::Refused(m) => m,
+                        other => format!("FERB can't read that path: {other:?}"),
+                    })
+                }),
+                on_write: Some(Arc::new(|count: i64, task: &str| {
+                    ferb_sense::capture::mark_clipboard_write(count, Some(task))
+                })),
+            }));
+        }
         // desktop.py:317,322: AppleScript runs under the shell's own sandbox (its profiles folder swept at start, the
         // daemon's socket named), and only when that sandbox can run (else mac.applescript says it isn't available)
         let contained = opts.egress.containment.get().is_some_and(|c| c.0);
@@ -1334,6 +1353,7 @@ impl Tool for MacTool {
                 kind: p.kind.to_string(),
                 rect: [p.rect.0, p.rect.1, p.rect.2, p.rect.3],
                 display: i64::from(p.display),
+                whole_window: p.whole_window,
             }))
         })
     }
@@ -1344,6 +1364,12 @@ impl Tool for MacTool {
     ) -> BoxFuture<'a, Result<ToolOutput, ToolError>> {
         Box::pin(async move {
             let a = v(args);
+            // HAND-736: without the Mac's own parts there is no clipboard to borrow: refused before anything
+            if self.name == PASTE_FILES && !self.native {
+                return Err(ToolError::refused(
+                    "this FERB was started without the Mac's own parts: it can't paste files",
+                ));
+            }
             if self.name == "mac.clipboard" {
                 let board: Arc<dyn ferb_mac_hands::tools::Pasteboard> = if self.native {
                     Arc::new(ferb_mac_hands::native::pasteboard::NativePasteboard)
@@ -1580,6 +1606,20 @@ pub fn mac_tools(p: &Parts) -> Vec<Arc<dyn Tool>> {
             }) as Arc<dyn Tool>
         })
         .collect()
+}
+
+/// HAND-736: the tool that hands an app files by a paste (catalog_additions.json, after mac.reveal).
+pub const PASTE_FILES: &str = "mac.paste_files";
+
+/// HAND-736: mac.paste_files over this daemon's Mac hands, as the other Mac tools (None without them).
+pub fn paste_tool(p: &Parts) -> Option<Arc<dyn Tool>> {
+    let m = p.mac()?;
+    Some(Arc::new(MacTool {
+        name: PASTE_FILES,
+        tools: m.tools.clone(),
+        native: m.images.native,
+        parts: Some(p.downgrade()),
+    }))
 }
 
 pub fn recording_tool(p: &Parts, name: &'static str) -> Arc<dyn Tool> {

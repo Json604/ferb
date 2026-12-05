@@ -355,6 +355,12 @@
       "prompt": "interaction.md",
       "old": "or authorizes anything.\n\n## Voice (everything the owner reads)\n",
       "new": "or authorizes anything.\n\n## Marks FERB's code writes\n[redacted] is where FERB's code hid text that looked like a secret (sometimes harmless text), and [excluded] an app or\nsite the owner excluded. Code writes them into everything FERB reads, stores and shows, FERB's own replies (yours\nincluded) too. Asked about one, say plainly that FERB hid it and why; never call it a placeholder a model wrote.\n\n## Voice (everything the owner reads)\n"
+    },
+    {
+      "decision": "HAND-736",
+      "prompt": "worker.md",
+      "old": "  route in the same account; report the blocker when none works.\n- A service that has both",
+      "new": "  route in the same account; report the blocker when none works.\n- Using the screen (allow_foreground) stops the owner's work. Before you ask for it, try every background route FERB\n  has for the step: the app's menu items (mac_menu, or mac_act key with mechanism ax, which presses the item with that\n  key; an app's own Attach, Insert or Share items too), keys sent to the app (mac_act key with mechanism pid), a field's\n  whole value (mac_act set_value with mechanism ax_value), files handed over with mac_paste_files instead of a file\n  window (an Open or attach dialog), and mac_open with the app and a file. Ask for the screen only after those failed,\n  and say in why what you tried.\n- A service that has both"
     }
   ]
 }

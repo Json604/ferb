@@ -38,6 +38,14 @@ final class HoldPullTests: XCTestCase {
         for _ in 0..<50 { await Task.yield() }
     }
 
+    /// Owner 2026-12-05: "shouldnt it change beased on state??? earler -> hold -> leave".
+    // decision: PHN-897
+    func testTheMarksWordsFollowWhereThePullStands() {
+        XCTAssertEqual(HoldPullMark.words(full: false, filling: false, pulling: "a", holding: "b", letGo: "c"), "a")
+        XCTAssertEqual(HoldPullMark.words(full: false, filling: true, pulling: "a", holding: "b", letGo: "c"), "b")
+        XCTAssertEqual(HoldPullMark.words(full: true, filling: true, pulling: "a", holding: "b", letGo: "c"), "c")
+    }
+
     /// Owner 2026-12-04: "change the earlier message timer to 0.8 seconds".
     // decision: PHN-866
     func testTheHoldIsEightTenthsOfASecond() {

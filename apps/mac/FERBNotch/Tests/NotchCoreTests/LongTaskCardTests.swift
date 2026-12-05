@@ -106,6 +106,7 @@ final class LongTaskCardTests: XCTestCase {
         XCTAssertNotEqual(shown.kind, .failed)
         XCTAssertFalse(shown.spinner)
         XCTAssertTrue(order.isSettled)
+        XCTAssertNil(RowPreview.watch(order, shown))                         // no live picture watches it
         let card = TurnCard(["request_id": "R", "done": 0, "total": 2, "rows": []], taskID: "T")!
         let line = CardStatusLine.text(card: card, displays: [shown, RowDisplay(kind: .running, spinner: true)])
         let pieces = line.components(separatedBy: " · ")
@@ -343,6 +344,96 @@ final class LongTaskCardTests: XCTestCase {
         model.receiveOutcome(["task_id": "T", "request_id": "R", "status": "done", "answer": "2 of 2 done"],
                              announce: false, recordEvent: false)
         XCTAssertEqual(model.scrollRequest, before)
+    }
+
+    // ---------- each working part's own live picture ----------
+
+    /// Owner 2026-11-11: "when there are two separete tasks ina single req, they get a single previw box only, shoud we
+    /// add one to each in their rows as they start streaming???"; again 2026-12-05: "didnt i had a per row live preview
+    /// for tasks in multi step things??? why its not there anymore???". Each working part watches its own step (its step
+    /// task id); a waiting, settled or answered-at-once part has none; the part's picture asks the daemon for that step
+    /// only.
+    // decision: APP-1225, DMN-404, APP-407
+    func testEachWorkingRowWatchesItsOwnStep() throws {
+        let book = row("book"), compare = row("compare"), rows = [book, compare]
+        func shown(_ r: CardRow, _ status: String) -> String? {
+            RowPreview.watch(r, RowDisplay.make(row: r, steps: [r.step!: step(status)], rows: rows, live: true))
+        }
+        XCTAssertEqual(shown(book, "running"), "T.step.book")
+        XCTAssertEqual(shown(compare, "retrying"), "T.step.compare")
+        XCTAssertNil(shown(book, "waiting"))
+        XCTAssertNil(shown(row("done", state: "done"), "running"))
+        XCTAssertNil(RowPreview.watch(CardRow(["part": "d", "state": "done", "direct": true], taskID: "T")!,
+                                      RowDisplay(kind: .running)))
+
+        let rpc = ScriptedRPC()
+        rpc.replies["tasks.preview"] = ["state": "working", "line": "Working in the browser", "worker": "T.step.compare"]
+        let model = NotchModel(rpc: rpc, preferences: scratchDefaults("LongTaskCardRowPreview"))
+        model.expand()
+        let host = NSHostingView(rootView: RowPreview(model: model, preview: model.preview(task: "T", worker: "T.step.compare"),
+                                                      label: "Compare"))
+        host.frame = CGRect(x: 0, y: 0, width: 40, height: 40)
+        host.layoutSubtreeIfNeeded()
+        let deadline = Date().addingTimeInterval(3)
+        while !rpc.calls.contains(where: { $0.0 == "tasks.preview" }), Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        let asked = try XCTUnwrap(rpc.calls.first { $0.0 == "tasks.preview" })
+        XCTAssertEqual(asked.1["task_id"] as? String, "T")
+        XCTAssertEqual(asked.1["worker"] as? String, "T.step.compare")
+        model.preview(task: "T", worker: "T.step.compare").stop()
+    }
+
+    /// A running request in parts draws a live picture on each working part and none on a waiting or done one; once the
+    /// task stops running, none.
+    // decision: APP-1225
+    func testARunningCardsWorkingPartsHaveTheirLivePicture() throws {
+        let rpc = ScriptedRPC()
+        rpc.replies["tasks.preview"] = ["state": "working", "line": "Working in the browser"]
+        let model = NotchModel(rpc: rpc, preferences: scratchDefaults("LongTaskCardParts"))
+        let id = begin("mail and leads", in: model)
+        model.receiveChatEvent(plan(), localID: id)
+        model.runningTasks["T"] = "mail and leads"
+        model.expand()
+        let turn = turn(id, model)
+        let card = try XCTUnwrap(turn.card)
+        func asked(running: Bool) -> Set<String> {
+            let before = rpc.calls.count
+            if !running { model.runningTasks.removeValue(forKey: "T") }
+            let host = NSHostingView(rootView: TurnCardView(card: card, turn: turn, model: model).frame(width: 360))
+            host.frame = CGRect(x: 0, y: 0, width: 360, height: 200)
+            let deadline = Date().addingTimeInterval(running ? 3 : 0.5)
+            while Date() < deadline {
+                host.layoutSubtreeIfNeeded()
+                if running, rpc.calls.dropFirst(before).contains(where: { $0.0 == "tasks.preview" }) { break }
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            }
+            withExtendedLifetime(host) {}
+            return Set(rpc.calls.dropFirst(before).filter { $0.0 == "tasks.preview" }.compactMap { $0.1["worker"] as? String })
+        }
+        XCTAssertEqual(asked(running: true), ["T.step.mail"], "the working part shows its own step; the waiting one none")
+        model.preview(task: "T", worker: "T.step.mail").stop()
+        XCTAssertEqual(asked(running: false), [], "a card whose task isn't running shows no live picture")
+    }
+
+    /// Owner 2026-11-11 (two row pictures and the same task's picture again by "2 active tasks"): "is this redundantness
+    /// ok??? ... shoudl we show in bothb places???". A preview is shown once: while a part of the task's card shows its
+    /// picture on screen, the work row leaves that task out; when the last such part leaves the screen it is back.
+    // decision: APP-1225
+    func testAPreviewIsShownOnceRowsOnScreenTakeTheWorkRowsPlace() {
+        let model = makeModel()
+        let first = UUID(), second = UUID()
+        XCTAssertFalse(model.rowsShowPreview(of: "T"))
+        model.rowPreview(first, task: "T", onScreen: true)
+        model.rowPreview(second, task: "T", onScreen: true)
+        XCTAssertTrue(model.rowsShowPreview(of: "T"))
+        XCTAssertFalse(model.rowsShowPreview(of: "other"))               // another task keeps its work-row picture
+        model.rowPreview(first, task: "T", onScreen: false)
+        XCTAssertTrue(model.rowsShowPreview(of: "T"))                    // one part still shows it
+        model.rowPreview(second, task: "T", onScreen: false)             // scrolled away, or the part stopped working
+        XCTAssertFalse(model.rowsShowPreview(of: "T"))
+        XCTAssertTrue(model.rowPreviewsOnScreen.isEmpty)
+        XCTAssertFalse(OnScreenReader.Reader().onScreen)                 // in no window: not on screen
     }
 
     // ---------- helpers ----------

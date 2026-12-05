@@ -26,7 +26,8 @@ use support::*;
 /// 19,847 = 38,164. Measured 2026-12-05 (PRM-408: interaction.md's 375 characters on the marks FERB's code writes,
 /// in every role's shared prefix): worker 16,953 + 88 tools 61,841 = 78,794; checker 19,402 + 41 tools 19,944 =
 /// 39,346; their ceilings that plus about 5% (the planner 47,010, the architect 31,159 and the front door 59,782 stay
-/// under theirs).
+/// under theirs). Measured 2026-12-05 (HAND-736: worker.md's background-routes bullet and mac.paste_files' line):
+/// worker 17,578 + 89 tools 62,316 = 79,894, under its ceiling.
 const ROLES: [(&str, &str, bool, &str, usize); 4] = [
     ("planner", "supervisor.md", false, "planner_lookups", 48_000),
     (
