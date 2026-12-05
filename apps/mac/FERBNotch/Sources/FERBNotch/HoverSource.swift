@@ -9,7 +9,7 @@ import FerbKit
 
 /// The shared hover look (APP-753, `HoverLook`) on the AppKit hover source: the card's fill brightens under the
 /// pointer, a link's text lifts towards white (the caller reads `hovered`), and an openable thing shows the pointing
-/// hand (APP-756); only colour and cursor change, nothing opens (APP-715). Reduce Motion changes it at once.
+/// hand (APP-756); only colour and cursor change, nothing opens (APP-1215). Reduce Motion changes it at once.
 struct CardHover: ViewModifier {
     var link = false
     var cornerRadius: CGFloat = 9

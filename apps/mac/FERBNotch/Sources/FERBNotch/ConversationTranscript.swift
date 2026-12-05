@@ -146,11 +146,6 @@ struct ConversationTranscript: View {
     var footRoom: CGFloat = 0
     @State private var place = TranscriptPlace()
 
-    private func foldsToOutcome(_ entry: TranscriptEntry) -> Bool {
-        if case let .turn(turn, _) = entry { return model.foldsToOutcome(turn) }
-        return false
-    }
-
     /// The list's rows: the space under the fade, the loader while an earlier page comes, the entries, the questions.
     private var rows: [TranscriptRow] {
         // One box per timer, reminder and schedule: drawn only at its last entry (APP-769)
@@ -174,7 +169,7 @@ struct ConversationTranscript: View {
         }
         return [.top] + (self.earlier.loading ? [.loader] : []) + fold
             + shown.flatMap { entry -> [TranscriptRow] in
-                [.entry(entry, hidden: (moved[entry.id] ?? []).union(foldsToOutcome(entry) ? [TranscriptRow.outcomeFold] : []))]
+                [.entry(entry, hidden: moved[entry.id] ?? [])]
                     + answers.filter { $0.afterEntry == entry.id }.map { TranscriptRow.answer($0) }
             }
             + answers.filter { $0.afterEntry == nil }.map { TranscriptRow.answer($0) }
@@ -441,21 +436,14 @@ private struct TurnView: View {
     var hidden: Set<String> = []
     @ObservedObject var model: NotchModel
 
-    /// RQ-G21: a request that ended before the newest: his words fold into its slip, which folds to its outcome. The
-    /// row carries it (TranscriptRow.outcomeFold), so a row whose fold changes is a changed row, measured again.
-    private var folded: Bool { hidden.contains(TranscriptRow.outcomeFold) }
-
     var body: some View {
-        let folded = folded
         VStack(alignment: .leading, spacing: 7) {
             if turn.preview {
                 // The intro's suggested task (kb area app): how FERB would do it, nothing done.
                 Label("Preview · nothing here is done", systemImage: "eye")
                     .font(Ink.caption.font).foregroundStyle(Tone.textFaint)
             }
-            if !folded {
-                RequestView(turn: turn, model: model, show: { model.showIdentifier($0, turnID: turn.id) })
-            }
+            RequestView(turn: turn, model: model, show: { model.showIdentifier($0, turnID: turn.id) })
             // RQ-G23 (re.notch.slip "Picking up"): a task carried on from another day says so once, in code's words
             if let picking = turn.pickingUp { ChatLine(picking) }
             // under the owner's bubble, on the chat's whole width (not FERB's capped side), so it stays at the right
@@ -470,7 +458,7 @@ private struct TurnView: View {
                 // APP-1161 (re.request): a request FERB did something for is one slip that changes in place
                 // at most a message's width with its reply gutter in it, as FERB's side always was: a wider chat
                 // leaves the card as it was at the standard width (APP-816), so a resize never re-wraps its words
-                RequestSlip(turn: turn, answeredBelow: answeredBelow, hidden: hidden, folded: folded, model: model)
+                RequestSlip(turn: turn, answeredBelow: answeredBelow, hidden: hidden, model: model)
                     .frame(maxWidth: ChatSide.width, alignment: .leading)
             } else {
                 ferbSide.frame(maxWidth: ChatSide.width, alignment: .leading)
@@ -967,8 +955,11 @@ struct AnswerView: View {
                 }
                 // RQ-G25 (re.memory.used): what FERB remembered and had in hand for this answer, in his words
                 ForEach(turn.usedMemory ?? [], id: \.id) { use in UsedMemoryLine(use: use, model: model) }
-                if !displayedSites.isEmpty && CardLayout.links(cards).isEmpty && !inSlip {  // a turn from before link cards
-                    VisitedSitesView(sites: VisitedSites(displayedSites), model: model)
+                // a turn from before link cards; only plain hosts are sites (the line is a count today, "2 sites", as
+                // slipSites reads it)
+                let olderSites = VisitedSites(displayedSites).all.filter { VisitedSites.link($0) != nil }
+                if !olderSites.isEmpty && CardLayout.links(cards).isEmpty && !inSlip {
+                    VisitedSitesView(sites: VisitedSites(hosts: olderSites), model: model)
                 }
             }
             .transcriptAnchor(TranscriptTarget.answer(turn: turn.id))

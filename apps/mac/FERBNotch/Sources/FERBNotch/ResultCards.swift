@@ -715,25 +715,25 @@ struct LinkCardsRow: View {
     }
 }
 
-/// A file the task made: its icon and name; a click shows it in Finder, selected. The name is selectable, and the
-/// context menu and drag-out are every file card's own (FileCardMenu, APP-715).
+/// A file the task made: its icon and name; a click opens it in FERB's viewer. The name is selectable, and the
+/// context menu and drag-out are every file card's own (FileCardMenu, APP-1215).
 struct FileChip: View {
     let url: URL
     @ObservedObject var model: NotchModel
     @StateObject private var card = FileCardState()
     @ObservedObject private var facts = GivenFileFacts.shared
     @State private var hovered = false
-    func reveal() { card.reveal(url, with: model) }
+    func open() { card.open(url, with: model) }
     /// NC-G52 (re.notch.trouble "A file that’s gone"): moved or deleted since, said on the chip without a click.
     private var gone: Bool { card.unavailable || facts.facts(url)?.missing == true }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Button(action: reveal) {
+            Button(action: open) {
                 HStack(spacing: 6) {
                     Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().scaledToFit()
                         .frame(width: 16, height: 16)
-                    SelectableName(text: url.lastPathComponent, size: Ink.label.size, weight: .medium, click: reveal,
+                    SelectableName(text: url.lastPathComponent, size: Ink.label.size, weight: .medium, click: open,
                                    actions: CardAction.file(url, model: model, card: card))
                 }
                 .foregroundStyle(Tone.text)
@@ -743,7 +743,7 @@ struct FileChip: View {
                 .contentShape(Radius.shape(Radius.control))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Show \(url.lastPathComponent) in Finder")
+            .accessibilityLabel("Open \(url.lastPathComponent)")
             .modifier(FileCardMenu(url: url, model: model, card: card))
             .opacity(gone ? 0.45 : 1)
             if gone { FileUnavailableLine() }

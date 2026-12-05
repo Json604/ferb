@@ -620,9 +620,9 @@ struct TodayQuestion: View {
 
 // MARK: - A request at work
 
-/// One request at work: its live picture as the small circle (the notch's own, streaming only while this window shows
-/// it), the name, the live line with its spinner after the words, the count and its track, and a quiet Stop. The row
-/// opens the request's page.
+/// One request at work: one still frame of it as the small circle (TaskStillFrame, never live video in the window: the
+/// window shows in recordings), the name, the live line with its spinner after the words, the count and its track, and a
+/// quiet Stop. The row opens the request's page.
 struct RunningRequestRow: View {
     let request: RunningRequest
     let notch: NotchModel?
@@ -679,11 +679,12 @@ struct RunningRequestRow: View {
         }
     }
 
-    /// The notch's own live picture of the task when it has one; else the circle's place, quiet.
+    /// One still frame of the task (TaskStillFrame: never live video in the window) when the notch knows it; else the
+    /// circle's place, quiet.
     @ViewBuilder private var picture: some View {
         if let notch, let item = notch.taskItems.first(where: { $0.backendID == request.id }) {
             PreviewCircle(loaded: true) {
-                TaskVideoView(preview: notch.preview(for: item), compact: true, active: !silent)
+                TaskStillFrame(preview: notch.preview(for: item), active: !silent)
             }
             .opacity(silent ? 0.5 : 1)
         } else {

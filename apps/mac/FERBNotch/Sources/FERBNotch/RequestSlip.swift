@@ -144,13 +144,6 @@ extension NotchModel {
         return EarlierToday.folded(visibleEntries)
     }
 
-    /// RQ-G21 (re.notch.finished "Folded"): a request that ended folds to what it came to once another follows it;
-    /// the newest stays as it came.
-    func foldsToOutcome(_ turn: ConversationTurn) -> Bool {
-        guard !inTemporaryChat, NotchModel.isSlip(turn), EarlierToday.ended.contains(turn.status) else { return false }
-        return EarlierToday.newestTurn(visibleEntries) != turn.id
-    }
-
     /// The earlier-today fold's place in `expandedText` (not a preference).
     static let earlierTodayFold = "earlier-today"
 
@@ -184,13 +177,17 @@ extension NotchModel {
         if merged != liveSites[task] { liveSites[task] = merged }
     }
 
+    /// The sites the request reached: hosts only, as the slip's foot counts and draws them. Code's "Sites contacted:"
+    /// line is today a count ("2 sites", the engine's `sites_line`), so only a piece of it that is a plain host (as
+    /// `VisitedSites.link` reads one, the rule `sitesSoFar` keeps too) is a site; the count itself never is.
     func slipSites(_ turn: ConversationTurn) -> [String] {
         var seen = Set<String>()
         let fromCards = LinkCardsRow.sites((turn.receiptCards ?? []) + (turn.cards ?? [])).all
         let fromLine = (turn.codeLines ?? []).first { $0.hasPrefix("Sites contacted:") }.map {
             VisitedSites(String($0.dropFirst("Sites contacted:".count)).trimmingCharacters(in: .whitespaces)).all
         } ?? []
-        return (fromCards + fromLine + (turn.backendTaskID.flatMap { liveSites[$0] } ?? [])).filter { seen.insert($0).inserted }
+        return (fromCards + fromLine + (turn.backendTaskID.flatMap { liveSites[$0] } ?? []))
+            .filter { VisitedSites.link($0) != nil && seen.insert($0).inserted }
     }
 }
 
@@ -230,44 +227,28 @@ struct RequestSlip: View {
     let turn: ConversationTurn
     let answeredBelow: Bool
     var hidden: Set<String> = []
-    /// RQ-G21: an earlier request of a long day: folded to what it came to, his words inside it once it opens.
-    var folded = false
     @ObservedObject var model: NotchModel
 
-    private var openKey: String { ExpansionState.key(turn: turn.id, item: "slip") }
+    // A finished request stays as it came, whatever follows it: a long answer folds behind its own Show more (APP-725).
+    // The lab's fold of an ended request to one line (RQ-G21, re.notch.finished "Folded") is gone: the owner,
+    // 2026-12-05, "if there was a show more why is this new needed??".
+    var body: some View { slip }
 
-    var body: some View {
-        if folded && !model.expandedText.isOpen(openKey) && turn.card == nil && turn.status != "failed" {
-            foldedSlip
-        } else {
-            slip
-                .contentShape(Rectangle())
-                .onTapGesture { if folded && !model.expandedText.isOpen(openKey) { open() } }
-        }
+    /// The slip's own words say nothing of what it is doing or came to: no parts, no step at work, no answer in it (one
+    /// answered below, none yet, or an empty one). Its acknowledgement says it then (FirstReplyView's `plan`).
+    private func saysNothing(stepLinesShown: Bool, checklistKey: String) -> Bool {
+        guard turn.card == nil, !stepLinesShown, !model.expandedText.isOpen(checklistKey) else { return false }
+        let answer = turn.visibleAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
+        return answeredBelow || answer.isEmpty
     }
 
-    private func open() {
-        model.toggleExpanded(openKey, target: TranscriptTarget.answer(turn: turn.id))
-    }
-
-    /// re.notch.finished "Folded": its outcome in one line, the sites it used at the line's right; a click opens it.
-    private var foldedSlip: some View {
-        let line = turn.visibleAnswer.split(whereSeparator: \.isNewline).first.map(String.init)?
-            .trimmingCharacters(in: .whitespaces) ?? ""
-        let shown = (try? AttributedString(markdown: line)).map { String($0.characters) } ?? line
-        let sites = model.slipSites(turn)
-        return SlipCard(title: NotchModel.slipTitle(turn), tint: model.slipTint(model.slipMark(turn)), progress: nil) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                Text(shown.isEmpty ? TaskListView.words(turn.status, answer: nil) : shown).ink(.note)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                if !sites.isEmpty { FaviconStack(sites, size: 14, shown: 3).fixedSize() }
-            }
-        } foot: { EmptyView() }
-        .contentShape(Rectangle())
-        .onTapGesture(perform: open)
-        .pointingHand()
-        .accessibilityAddTraits(.isButton)
+    /// A request that ended with no answer at all (stopped, or not finished): how it ended, in the task list's words,
+    /// since the slip has no state words of its own (APP-1188) and a stopped one no colour (ORCH-613).
+    private var endedWithoutAnswer: String? {
+        guard !answeredBelow, turn.card == nil, ["stopped", "cancelled", "interrupted"].contains(turn.status),
+              turn.visibleAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !model.slipLive(turn)
+        else { return nil }
+        return TaskListView.words(turn.status, answer: nil)
     }
 
     /// A waiting slip with nothing else in it (no words, steps, things or sites) keeps its waiting line: an empty box
@@ -298,9 +279,8 @@ struct RequestSlip: View {
         let waitsForFERB = model.slipLive(turn) && model.connectionTroubleLine != nil
             && !model.sendingTurns.contains(turn.id)
         let stepLinesShown = turn.checklist != nil && turn.card == nil && !stepsEnded && !model.expandedText.isOpen(checklistKey)
+        let plan = saysNothing(stepLinesShown: stepLinesShown, checklistKey: checklistKey)
         return SlipCard(title: NotchModel.slipTitle(turn), tint: model.slipTint(mark), progress: model.slipProgress(turn)) {
-            // re.notch.finished "One opened": his words in blue at its head, once an earlier request opens
-            if folded && model.expandedText.isOpen(openKey) { SlipSaid(said: turn.request) }
             // re.notch.steer: a change he sent while it ran, in his blue, where it landed
             ForEach(Array((turn.steers ?? []).enumerated()), id: \.offset) { _, said in
                 SlipSaid(said: said, saidAs: "You changed it:")
@@ -313,7 +293,7 @@ struct RequestSlip: View {
                                       && !stepLineSaysReason(stepsEnded: stepsEnded, checklistKey: checklistKey)) {
                 Text(waits).ink(.note, .dim).fixedSize(horizontal: false, vertical: true).transition(.arrive)
             }
-            FirstReplyView(turn: turn, model: model)
+            FirstReplyView(turn: turn, model: model, plan: plan, planLines: model.slipLive(turn))
             if let cards = turn.receiptCards {
                 ResultCardsView(cards: CardBoxes.shown(cards, hiding: hidden), turnID: turn.id, model: model,
                                 keptAtBubble: turn.taskGoal == nil)
@@ -354,6 +334,7 @@ struct RequestSlip: View {
                 Text("Answered below").ink(.caption, .faint)
             } else {
                 SlipOutcome(turn: turn, hidden: hidden, model: model)
+                if let ended = endedWithoutAnswer { Text(ended).ink(.caption, .faint) }
             }
             // The turn's one live line, last in its body (APP-1153): a connection line, a hand-off's planning line, the
             // task's own line where no part or step says it (APP-1159)

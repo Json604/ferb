@@ -2146,7 +2146,8 @@ live = ["LIVE-772"]
 title = "File cards and links act on click, never on hover; their names can be copied"
 by = "owner"
 date = 2026-11-05
-status = "active"
+status = "superseded"
+superseded_by = "APP-1215"
 words = "yeah fix this fully. this error shoudlnt be even there. / also its text is not copyable, make it coyable too. on click on them they shodl open them selves in finder so taht user cna copy, delete or whatever they wanna do / remove hover from links too, they shodl open on clcik. rest remains same."
 words_source = "Owner, 2026-11-05, on FERBNotch 0.27.1 aborting when a hovered file card's Quick Look popover closed, and on how the chat's file cards and links behave."
 rule = "Nothing opens on hover over a chat file card (reply file, file chip, composer attachment) or link (the sites row and its +N list). A click on a file card shows it selected in Finder, or says \"This file is no longer available.\" on the card; a click on a site opens its https page in the default browser (APP-589); +N opens its list on click or key. Names and link text can be selected and copied. FERB's views hold no in-view Quick Look. APP-573's menu, Space, Return, Command-R and drag-out stay; menus add Copy path and Copy link."
@@ -5579,4 +5580,84 @@ words = "why limit??? show still and ok"
 words_source = "Owner 2026-12-05; show still answers: the window's live pictures would appear in a recording (APP-406 covers only popovers and the player): hide the window, or a still frame?"
 rule = "Refines APP-406. Where the main FERB window (Today's rows, a request's page) shows what a running task sees, it is one still frame, not a live picture. The popovers and the floating player stay live and hidden from sharing and recordings (APP-406)."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch"]
-untestable = "Built and tested with the window's change, in the commit that lands it."
+
+[APP-1209]
+title = "A finished request is never folded to one line; only a long answer folds, behind Show more"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "if there was a show more why is this new needed?? care to exaplina dn not confuse with this b1,b2,c1,c2..... shit??? / Remove it"
+words_source = "Owner 2026-12-05, on the fold the lab-gap build added (RQ-G21: a finished request shrinking to one line once another follows), then choosing Remove it."
+rule = "Refines APP-1192 for RQ-G21's per-request fold. A finished request shows as before the lab-gap build: his message, the card whole whatever follows it, an answer longer than the chat folding behind its own Show more (APP-725), answered-below as APP-580. The earlier-today line (EarlierToday) stays."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/RequestSlip.swift", "apps/mac/FERBNotch/Sources/FERBNotch/TranscriptList.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift"]
+
+[APP-1210]
+title = "FERB's first words show in a request's card whenever nothing else there says what is happening"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "Show them"
+words_source = "Owner 2026-12-05, to: FERB's first words were missing, leaving a blank box; the lab never shows them inside the request card. Show them in the card?"
+rule = "Refines APP-1192 (re.request). A request's card shows FERB's acknowledgement when the card has nothing else to say (no row, answer or question yet), with \"Working in <app>\" under it while live; a request that ended with no answer says how it ended (the task list's words). A card is never an empty box."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/TurnCardView.swift", "apps/mac/FERBNotch/Sources/FERBNotch/RequestSlip.swift"]
+
+[APP-1211]
+title = "A very long answer inside a request stays the lab's document card with Read"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "Keep the document card"
+words_source = "Owner 2026-12-05, to: a very long answer in a request card becomes a document card (title, words and parts, Read), from the lab; Show more like before, or keep it?"
+rule = "With APP-1209: an answer in a request card taller than the chat is the document card of re.thing.answers (APP-1192); a shorter one shows whole, and Show more stays for answers outside a request."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ConversationTranscript.swift", "apps/mac/FERBNotch/Sources/FERBNotch/LongAnswer.swift"]
+
+[APP-1212]
+title = "The drop place is solid black as the lab draws it; its words are plain: Drop here, Let go to drop"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "Solid black, as the lab / drop the line 'to give ferb x things' - its jsut wierd af. jsut keep texts normla for a drop box."
+words_source = "Owner 2026-12-05 in the fix lab, on the rebuilt drop place: solid black (as the redesign lab) or frosted (APP-551), and its words."
+rule = "Refines APP-551 for the drop place only and APP-1192 (re.given.drop). The drop place is the lab's solid black well under the notch, on the desktop and over the chat. While a drag is on its way it says \"Drop here\", over FERB \"Let go to drop\"; the refused line stays. Every other panel keeps APP-551's frost."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/GivenThings.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchView.swift"]
+
+[APP-1213]
+title = "The notch's Tasks page is the earlier one, from before the redesign"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "we gotta revert these to previous UI, this is not jsut doing it. its all so confusing. before it was well maintained and easy to see. / The restored earlier one"
+words_source = "Owner 2026-12-05 (item 4 of his list, on Tasks and History), then in the fix lab choosing the restored earlier Tasks."
+rule = "Refines APP-1192 for notch.progress.tasks: the Tasks page is the one before the redesign build (cards with Inspect / Hide details, Stop task, Answer request, the full task record), its files opening in FERB's viewer (APP-1215)."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/TaskList.swift"]
+
+[APP-1214]
+title = "History keeps the lab's design; opening a day shows that day's chat, never a list of its requests"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "the redesign lab's design is good. the only thing bad in thsi tasks and hostoruy is that in history it opened this wierd task row adn not the chat. i just want teh chat to be opened, not abother shit."
+words_source = "Owner 2026-12-05 in the fix lab, on History: something in between the restored earlier one and the build's."
+rule = "Refines APP-1192 (re.notch.days, NC-G16). History is the lab's list (day rows, summaries, site icons, Back to Today). A past day opens as that day's conversation with its header and Continue in Today; the outcomes list and Show the conversation are gone from FERB.app. The engine's day rows (ORCH-813, ORCH-828) are unchanged."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ChatBody.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchChatPieces.swift", "apps/mac/FERBNotch/Sources/FERBNotch/Conversation.swift"]
+
+[APP-1215]
+title = "A click on a file anywhere in FERB opens it in FERB's own viewer; Finder stays in the menu"
+by = "owner"
+date = 2026-12-05
+status = "active"
+supersedes = ["APP-715"]
+words = "i want an in app asset opening, zoom interact etcet eveyrhgin from video, image, text and to doc / ok / Yes, as shown"
+words_source = "Owner 2026-12-05 (item 5), then ok to the viewer replacing Finder on click, then the fix lab's viewer (Open all kept opening their apps)."
+rule = "A click on a file card, chip or the full task record opens FERB's viewer: pictures fit, zoom and pan; video and sound play; PDFs scroll, zoom and copy; text and code select; other kinds in the Mac's preview; Open in <app>, Show in Finder, Share, Done (Esc). Folders open in Finder; Open all opens each file's app. From APP-715 unchanged: nothing opens on hover, a missing file says so on its card, a site opens its https page on click, +N on click, names and link text copy, the menu keeps Reveal and Copy path/link. The composer's look before sending stays in place (re.given.open)."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/FileViewer.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ArtifactPreview.swift", "apps/mac/FERBNotch/Sources/FERBNotch/ResultCards.swift", "apps/mac/FERBNotch/Sources/FERBNotch/NotchModel.swift"]
+
+[APP-1216]
+title = "Hovering a running task's circle shows its name at once with a pointer; every circle opens its task"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "the other box is not clickbale. also i want it like this where on hover its displays and taeks the clik to open it too. / but wheres the pointer that conected their bubble to their circle??? / Keep it below, with the arrow"
+words_source = "Owner 2026-12-05 (item 1), the fix lab's note on the circles, and his choice on where a circle's short view opens."
+rule = "Refines APP-900. Each round picture by View tasks takes clicks only inside itself, so every circle opens its own task; hovering one lifts it to the front and shows the task's name at once in a label whose pointer touches that circle. A circle's short view keeps opening below the circles with its arrow."
+paths = ["apps/mac/FERBNotch/Sources/FERBNotch/TaskActivityBubble.swift", "apps/mac/FERBNotch/Sources/FERBNotch/TaskPreview.swift"]

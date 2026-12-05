@@ -241,8 +241,85 @@ final class GivenShotsTests: XCTestCase {
         try open(dropped, "re.given.drop--dropped")
     }
 
-    /// The drop place over the open chat (owner, after APP-930: "a crop only box that opens on teh same height no matter
+    /// The drop place the closed notch grows, as it sits on the Mac: the notch's own backdrop (its tint; the frost's
+    /// blur isn't drawn off screen) over a dusk desktop, so what is black and what lets the desktop through shows. Over
+    /// FERB's black (above) the two look alike. One thing as well as three: the owner's own drag carried one.
+    // decision: APP-1212
+    func testTheDropPlaceOnTheDesktop() throws {
+        let f = try files()
+        let begins = model("desk-begins")
+        begins.dropWell = DropWellState(count: 3, files: [f.photo, f.pdf, f.folder])
+        try onDesktop(begins, "re.given.drop--a-drag-begins,-on-the-desktop")
+
+        let over = model("desk-over")
+        over.dropWell = DropWellState(count: 3, files: [f.photo, f.pdf, f.folder])
+        over.isDropTarget = true
+        try onDesktop(over, "re.given.drop--over-ferb,-on-the-desktop")
+
+        let refused = model("desk-refused")
+        refused.dropWell = DropWellState(count: 3, files: [f.photo, f.pdf, f.folder])
+        refused.session.beginVoicePreview()
+        refused.session.collapse()
+        try onDesktop(refused, "re.given.drop--refused,-on-the-desktop")
+
+        let one = model("desk-one")
+        one.dropWell = DropWellState(count: 1, files: [f.pdf])
+        try onDesktop(one, "re.given.drop--one-thing,-on-the-desktop")
+
+        let onePicture = model("desk-one-over")
+        onePicture.dropWell = DropWellState(count: 1, files: [f.dusk])
+        onePicture.isDropTarget = true
+        try onDesktop(onePicture, "re.given.drop--one-picture,-over-ferb,-on-the-desktop")
+    }
+
+    /// The closed notch as the panel stacks it (PanelCoordinator.configurePanel): the backdrop, SwiftUI's host in it,
+    /// docked under the camera at the top of a dusk desktop.
+    private func onDesktop(_ model: NotchModel, _ name: String) throws {
+        let presentation = NotchPresentation()
+        presentation.cutoutHeight = model.cutoutHeight
+        let size = model.surfaceSize
+        let panel = CGSize(width: size.width + 16, height: size.height + 12)
+        let canvas = CGSize(width: 560, height: size.height + 80)
+        let desktop = DuskDesktop(frame: CGRect(origin: .zero, size: canvas))
+        let backdrop = presentation.backdrop
+        backdrop.docked = model.isNotchDocked
+        backdrop.frame = CGRect(x: (canvas.width - panel.width) / 2, y: 0, width: panel.width, height: panel.height)
+        desktop.addSubview(backdrop)
+        let host = NSHostingView(rootView: NotchView(model: model, presentation: presentation).environment(\.colorScheme, .dark))
+        host.appearance = NSAppearance(named: .darkAqua)
+        host.sizingOptions = []
+        host.frame = backdrop.bounds
+        backdrop.addSubview(host)
+        let window = NSWindow(contentRect: desktop.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = desktop                                  // never ordered front
+        presentation.destination = CGPoint(x: 8, y: 0)
+        presentation.present(size: size, expanded: true, animate: false) {}
+        for _ in 0..<10 {
+            desktop.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        let rep = try XCTUnwrap(desktop.bitmapImageRepForCachingDisplay(in: desktop.bounds), name)
+        desktop.cacheDisplay(in: desktop.bounds, to: rep)
+        let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+        try png.write(to: try XCTUnwrap(folder).appendingPathComponent(name + ".png"))
+        withExtendedLifetime(window) {}
+    }
+
+    /// An invented dusk desktop, as the lab's stage has it: deep blue at the top, warming further down.
+    private final class DuskDesktop: NSView {
+        override var isFlipped: Bool { true }
+        override func draw(_ dirtyRect: NSRect) {
+            NSGradient(colorsAndLocations: (NSColor(red: 0.07, green: 0.06, blue: 0.16, alpha: 1), 0),
+                       (NSColor(red: 0.22, green: 0.13, blue: 0.32, alpha: 1), 0.55),
+                       (NSColor(red: 0.55, green: 0.27, blue: 0.36, alpha: 1), 1))?
+                .draw(in: bounds, angle: 90)
+        }
+    }
+
+    /// The drop place over the open chat (owner, after APP-930:"a crop only box that opens on teh same height no matter
     /// wiht ferb chat thign??? it comes forward whenver im dragging???"), what a drop leaves, and words and a link dropped.
+    // decision: APP-1212
     func testTheDropPlaceWithTheChatOpen() throws {
         let f = try files()
         let open = model("drop-open")

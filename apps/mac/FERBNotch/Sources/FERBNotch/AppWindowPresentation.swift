@@ -483,6 +483,8 @@ extension AppWindowPresentation {
               code: "class FERBAppWindow: NSWindow"),
         .init(name: "FERB's window (Settings and every page)", mechanism: .window, file: "FERBWindow.swift",
               code: "FERBAppWindow(contentRect"),
+        // A file's viewer: a click on any file card, a task's record, a report (owner, 2026-12-05)
+        .init(name: "A file's viewer", mechanism: .window, file: "FileViewer.swift", code: "class FileViewerPanel: NSPanel"),
         // Alerts
         .init(name: "Quit and Install? (update)", mechanism: .opening, file: "UpdateCoordinator.swift", code: "NSAlert()"),
         .init(name: "FERB's own alerts (setup.alerts): Set Up From This App?, a file FERB couldn't open, the service "

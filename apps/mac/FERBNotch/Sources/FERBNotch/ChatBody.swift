@@ -113,7 +113,7 @@ struct ChatBodyView: View {
                 Problem(problem, action: "Try again") { model.toggleTemporaryChat() }
             }
             if !model.viewingToday && !model.inTemporaryChat && !model.showingHistory {
-                DayHeader(day: model.selectedDay, requests: model.shownDayOutcomes?.count)
+                DayHeader(day: model.selectedDay, requests: model.historySummaries[model.shownDay]?.requests)
             }
             if let localSettingReply = model.localSettingReply {
                 // A setting changed by asking (notch.chat.composer, "A setting changed"): said beside a green tick,
@@ -135,10 +135,6 @@ struct ChatBodyView: View {
                     // the room the composer would take is the list's too: History draws no composer (re.notch.days)
                     HistoryList(model: model)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                } else if let outcomes = model.shownDayOutcomes {
-                    // another day as what it came to (re.notch.days)
-                    DayOutcomesView(outcomes: outcomes, model: model)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else if model.showsTranscript {
                     // the open questions are on the composer (APP-1161), never in the transcript
                     ConversationTranscript(entries: model.visibleEntries, earlier: model.earlierEntries,
@@ -148,12 +144,11 @@ struct ChatBodyView: View {
                                            footRoom: toastHeight > 0 ? toastHeight + Self.toastGap : 0)
                 } else if model.shownDayLoading {
                     // its first page on its way: the shape of what is coming, in the chat's own height (APP-806,
-                    // re.notch.days "Loading a day": never an empty sentence)
+                    // re.notch.days "Loading a day": never an empty sentence); any day opens as its conversation
                     DockBandReader(band: model.dockBand) {
                         VStack(alignment: .leading, spacing: Space.m) {
-                            if model.viewingToday { Spacer(minLength: 0) }
-                            DaySkeletons(today: model.viewingToday)
-                            if !model.viewingToday { Spacer(minLength: 0) }
+                            Spacer(minLength: 0)
+                            DaySkeletons()
                         }
                         .frame(maxWidth: .infinity).frame(height: model.chatTranscriptHeight)
                     }
@@ -224,16 +219,12 @@ struct ChatBodyView: View {
             if model.showingHistory && !model.inTemporaryChat {
                 EmptyView()                              // History draws no composer (re.notch.days)
             } else if model.viewingToday || model.inTemporaryChat { composer.disabled(!model.canCompose) }
-            else if !model.showsTranscript && !model.shownDayLoading && model.shownDayOutcomes == nil {
+            else if !model.showsTranscript && !model.shownDayLoading {
                 // a day with nothing said (notch.chat.greeting)
                 Button("Continue in Today") { model.selectDay(Date()) }
                     .buttonStyle(.ferb(.regular)).frame(maxWidth: .infinity)
             } else {
                 HStack(spacing: Space.s) {
-                    if model.shownDayOutcomes != nil {
-                        Button("Show the conversation") { model.openDayConversation() }
-                            .buttonStyle(.ferb(.quiet, compact: true))
-                    }
                     Spacer()
                     Button("Continue in Today") { model.selectDay(Date()) }.buttonStyle(.ferb(.regular))
                 }
@@ -522,6 +513,10 @@ struct ChatBodyView: View {
 /// a paused task is counted apart, with the pause mark when nothing runs (APP-901).
 struct WorkRowView: View {
     @ObservedObject var model: NotchModel
+    /// A task's round picture drawn as under the pointer (the shot tests).
+    var pointing: String? = nil
+    /// A task's short view drawn open (the shot tests).
+    var opened: String? = nil
 
     var body: some View {
         // re.notch.watch's WorkLine: [the pause glyph whenever a task is paused, else the spinner] its words, then at the
@@ -531,7 +526,7 @@ struct WorkRowView: View {
             else if model.hasRunningWork { Spinner(size: 11, color: Tone.textDim) }
             Text(model.workRowText).ink(.caption, .dim).lineLimit(1)
             Spacer(minLength: 0)
-            if model.hasRunningWork || model.pausedTaskCount > 0 { TaskActivityBubble(model: model) }
+            if model.hasRunningWork || model.pausedTaskCount > 0 { TaskActivityBubble(model: model, pointing: pointing, opened: opened) }
             Button("View tasks", action: model.toggleTasks).buttonStyle(.ferb(.quiet, compact: true))
         }
         .padding(.horizontal, Space.xs)

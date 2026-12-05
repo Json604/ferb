@@ -37,7 +37,8 @@ final class PreviewAccess: ObservableObject {
 /// (`worker`: a card row's step task id).
 @MainActor
 final class TaskPreview: ObservableObject {
-    @Published private(set) var image: NSImage?
+    /// The frame shown. Set only by the loop below (and by the shot tests, which draw with no loop running).
+    @Published internal(set) var image: NSImage?
     /// The latest answer: what FERB is doing now, drawn over the frozen frame.
     @Published private(set) var answer: PreviewAnswer?
     @Published private(set) var status = "Waiting for a visual task…"
@@ -121,6 +122,26 @@ final class TaskPreview: ObservableObject {
         if readers == 0 { stop() }
     }
 
+    /// One frame, never a stream (TaskStillFrame): the frame the live loop shows now, else one `tasks.preview` asked
+    /// for once. Nothing while nobody could see it (APP-407) or the daemon refuses previews.
+    func stillFrame() async -> NSImage? {
+        if let image { return image }
+        guard access.refusal == nil, access.gate.mayCapture else { return nil }
+        var params: [String: Any] = ["task_id": taskID]
+        if let worker { params["worker"] = worker }
+        do {
+            let frame = try await rpc.call("tasks.preview", params: params)
+            guard let encoded = frame["image"] as? String,
+                  let decoded = await Task.detached(priority: .userInitiated, operation: {
+                      PreviewFrame.decode(base64: encoded)
+                  }).value else { return nil }
+            return NSImage(cgImage: decoded, size: NSSize(width: decoded.width, height: decoded.height))
+        } catch {
+            if let code = (error as? DaemonRPCError)?.code, let refusal = PreviewRefusal(code: code) { access.refused(refusal) }
+            return nil
+        }
+    }
+
     func stop() {
         job?.cancel()
         job = nil
@@ -147,8 +168,11 @@ struct TaskVideoView: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black
+        // The frame lies over the black, so the view is never larger than the place it is given. In a ZStack beside
+        // the black, a frame filling a round picture made the view as wide as the frame: that spill, invisible past the
+        // circle, took the clicks meant for the round picture beside it and opened nothing.
+        Color.black
+        .overlay {
             if let image = preview.image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: compact ? .fill : .fit)
                 // a picture that stopped moving keeps its last frame, dimmed, under its line (re.notch.watch, "Frozen")
@@ -171,6 +195,7 @@ struct TaskVideoView: View {
             }
         }
         .clipped()
+        .contentShape(Rectangle())
         .background(WindowVisibilityReader { visible in
             windowVisible = visible
             subscribe(active && visible)
@@ -185,6 +210,48 @@ struct TaskVideoView: View {
         guard subscribed != value else { return }
         subscribed = value
         if value { preview.acquire() } else { preview.release() }
+    }
+}
+
+/// A running task's picture in FERB's window (Today's rows, a request's page): one still frame, never live video
+/// (owner, 2026-12-05). APP-406 keeps the live pictures out of screen sharing and recordings only in the popovers and
+/// the floating player; the window is shared and recorded like any window, so it shows the frame there was when it
+/// appeared and asks for no more. With no frame yet it asks again every few seconds while its window shows, until one
+/// comes. The notch's circles, the popovers and the floating player stay live (TaskVideoView, APP-403).
+struct TaskStillFrame: View {
+    let preview: TaskPreview
+    /// Whether it may ask at all (Today's rows: not while FERB doesn't answer).
+    var active = true
+    @State private var image: NSImage?
+    @State private var windowVisible = true
+
+    /// How long it waits before asking again while it has no frame.
+    static let retry: Duration = .seconds(3)
+
+    var body: some View {
+        Color.black
+            .overlay {
+                if let image {
+                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    Spinner(size: 11, color: Tone.textDim)      // the kit's spinner before the first frame
+                }
+            }
+            .clipped()
+            .contentShape(Rectangle())
+            .background(WindowVisibilityReader { windowVisible = $0 })
+            .task(id: "\(preview.taskID) \(preview.worker ?? "") \(active)") {
+                guard active, image == nil else { return }
+                // the first ask as it appears; again only while it has none and its window shows
+                var first = true
+                while image == nil, !Task.isCancelled {
+                    if first || windowVisible { image = await preview.stillFrame() }
+                    first = false
+                    if image != nil { return }
+                    do { try await Task.sleep(for: Self.retry) } catch { return }
+                }
+            }
+            .accessibilityLabel(image == nil ? "Waiting for a visual task…" : "A still picture of FERB’s work")
     }
 }
 

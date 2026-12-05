@@ -13,15 +13,24 @@ struct FirstReplyView: View {
     @Environment(\.inSlip) private var inSlip
     let turn: ConversationTurn
     @ObservedObject var model: NotchModel
+    /// In a slip: also FERB's acknowledgement (its plan sentence and code's lines under it), for a slip that has
+    /// nothing else saying what FERB is doing (no parts, no step at work, no answer in it). The owner, 2026-12-05:
+    /// "the acknowledgement texxt is not showing at all, its just blank box".
+    var plan = false
+    /// With the acknowledgement, code's lines under it ("Working in Safari"): only while the request is at work, so an
+    /// ended request doesn't still say where it is working.
+    var planLines = true
 
     var body: some View {
         if !turn.firstReplySays {
             EmptyView()                                     // nothing left to say: no empty bubble
         } else if inSlip {
-            // re.request, re.notch.week: the slip holds no plan sentence ("the plan is the slip's list of parts, not a
-            // bubble"); only what FERB already answered at once and code's receipts stay
+            // re.request, re.notch.week: a slip with its parts or a step at work holds no plan sentence ("the plan is
+            // the slip's list of parts, not a bubble"); what FERB already answered at once and code's receipts stay.
+            // Without them, its acknowledgement says what FERB set out to do (`plan`).
             let said = turn.shownDirect.map { MarkdownTextAttributes.make($0, size: 12) }
                 + CardLayout.remaining(turn.receipts ?? [], turn.receiptCards ?? []).map { NativeMessageText($0).text }
+                + (plan ? acknowledgement : [])
             if !said.isEmpty { NativeMessageText(MessageTextAttributes.joined(said)) }
         } else if let line = turn.shownPlanLine {
             // a receipt drawn as its card (step 8e) isn't said again here; with a card, a part answered at once is only
@@ -43,6 +52,19 @@ struct FirstReplyView: View {
         } else if let streaming = turn.streamingPlan, !streaming.isEmpty {
             FerbBubble { PlanLineBlock(line: streaming, lines: []) }
         }
+    }
+
+    /// The acknowledgement as the first reply's bubble says it: the plan line, code's lines under it in secondary (a
+    /// turn saved before the plan line was its own field: its plan).
+    private var acknowledgement: [NSAttributedString] {
+        func says(_ text: String) -> Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if let line = turn.shownPlanLine {
+            return (says(line) ? [NativeMessageText(line).text] : [])
+                + (planLines ? turn.planLines ?? [] : []).filter(says).map { NativeMessageText($0, secondary: true).text }
+        }
+        if let plan = turn.shownPlan, says(plan) { return [NativeMessageText(plan).text] }
+        if let streaming = turn.streamingPlan, says(streaming) { return [NativeMessageText(streaming).text] }
+        return []
     }
 
     /// The first reply's reply arrow, once its plan entry's id is known: quoting its words.

@@ -136,9 +136,6 @@ final class NotchModel: ObservableObject {
     @Published var temporaryProblem: String?
     /// What past days came to (re.notch.days; contract request notch NC-G16), by day.
     @Published var historySummaries: [Date: DaySummary] = [:]
-    @Published var dayOutcomes: [Date: [DayOutcome]] = [:]
-    /// Another day's conversation shown instead of its outcomes ("Show the conversation").
-    @Published var dayConversationShown = false
     /// This model follows a real daemon connection (connectDaemon ran): the chat says when FERB isn't there.
     var watchesConnection = false
     /// The notch's question before something hard to undo he pressed (APP-1168), drawn in place of the line it is about.
@@ -496,8 +493,8 @@ final class NotchModel: ObservableObject {
         let hold: (String) -> Void
     }
     var textOpening: TextOpening?
-    /// Opens a report file the owner asked to view; tests replace it.
-    var openReportFile: (URL) -> Void = { HandOff.open($0) }
+    /// Opens a report file the owner asked to view, in FERB's viewer; tests replace it.
+    var openReportFile: (URL) -> Void = { FileViewer.shared.show($0) }
 
     init(rpc: DaemonRPCTransport = DaemonRPC(), preferences: UserDefaults = .standard, microphone: VoiceCapturing? = nil) {
         // While FERB listens the Mac's other sound is lowered, never paused, and put back after (owner, 2026-12-04)
@@ -577,7 +574,9 @@ final class NotchModel: ObservableObject {
     var onAttentionArrival: (() -> Void)?
     var onOpenDocument: ((URL) -> Void)?
     var onQuickLook: ((URL) -> Void)?
-    /// Where a file card's click and a link's click go (APP-715); tests record them instead.
+    /// Where a file card's click, its menu's Reveal in Finder and a link's click go (APP-1215; a file's click is FERB's
+    /// viewer since the owner's word of 2026-12-05); tests record them instead.
+    var viewInFERB: (URL) -> Void = { FileViewer.shared.show($0) }
     var revealInFinder: ([URL]) -> Void = { HandOff.reveal($0) }
     var openURL: (URL) -> Void = { HandOff.open($0) }
     /// Copy path / Copy link write here; tests use a private pasteboard.
@@ -799,10 +798,9 @@ final class NotchModel: ObservableObject {
         if (session.phase != .listening || listeningPlace == .composer) && !showingActivity {
             // A day whose first page is on its way keeps the chat's height and shows the loader in it, so the chat never
             // opens short and grows (owner 2026-11-09: "on opeening a new chat its height get short the first time")
-            // History, another day's outcomes and the connecting shapes fill the chat's height (re.notch.days,
-            // re.notch.trouble); a day with nothing said is its two lines in 96 points (notch.chat.greeting)
+            // History and the connecting shapes fill the chat's height (re.notch.days, re.notch.trouble); a day with
+            // nothing said is its two lines in 96 points (notch.chat.greeting)
             let filled = showsTranscript || shownDayLoading || (showingHistory && !inTemporaryChat)
-                || shownDayOutcomes != nil
                 || (connectionTroubleLine != nil && viewingToday && !inTemporaryChat && !daemonLink.everConnected)
             let emptyHeight = viewingToday || inTemporaryChat ? ChatBodyView.greetingHeight + 7 : EmptyDayView.height + 7
             return (filled ? chatTranscriptHeight : min(emptyHeight, chatTranscriptHeight))
@@ -1658,7 +1656,22 @@ final class NotchModel: ObservableObject {
         withDocument { revealInFinder([$0]) }
     }
 
-    /// A file card's click: the file shown in Finder, selected. False when it is gone (the card says so).
+    /// A file card's click (owner, 2026-12-05, superseding APP-1215's Finder click): the file in FERB's own viewer; a
+    /// folder, which has no viewer, shown in Finder. The unpinned notch steps away as for Quick Look (APP-558). False
+    /// when it is gone (the card says so).
+    @discardableResult
+    func openFile(_ url: URL) -> Bool {
+        guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { return false }
+        if FileViewKind.isFolder(url) {
+            revealInFinder([url])
+        } else {
+            viewInFERB(url)
+            if !chatInWindow { dismissAutomatically() }
+        }
+        return true
+    }
+
+    /// The menu's Reveal in Finder: the file shown in Finder, selected. False when it is gone (the card says so).
     @discardableResult
     func revealFile(_ url: URL) -> Bool {
         guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { return false }

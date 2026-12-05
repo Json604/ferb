@@ -299,7 +299,7 @@ private struct RemoveDisc: View {
 }
 
 /// One file as a 52-point thing (the kit's `GivenView`): in the composer it can be taken away, once sent it sits on his
-/// blue. A click shows it in Finder, with the same menu and drag as a reply's file (APP-573); a file that is gone says
+/// blue. A click opens it in FERB's viewer, with the same menu and drag as a reply's file (APP-573); a file that is gone says
 /// so on itself, stepped back (the lab's `ProblemFace`).
 struct GivenFileTile: View {
     let url: URL
@@ -318,7 +318,7 @@ struct GivenFileTile: View {
     private var dim: Color { onBlue ? .white.opacity(0.75) : Tone.textFaint }
     private var ink: Color { onBlue ? .white : Tone.text }
     /// In the composer a picture or a document opens above the row (re.given.open); anything else, and anything
-    /// already sent, shows in Finder.
+    /// already sent, opens in FERB's viewer (a folder in Finder).
     private var opensInPlace: Bool {
         guard onRemove != nil, !gone else { return false }
         switch kind {
@@ -327,15 +327,15 @@ struct GivenFileTile: View {
         }
     }
     private var selected: Bool { onRemove != nil && model.shownFile == url }
-    func reveal() {
-        if opensInPlace { model.toggleShownFile(url) } else { card.reveal(url, with: model) }
+    func open() {
+        if opensInPlace { model.toggleShownFile(url) } else { card.open(url, with: model) }
     }
 
     var body: some View {
-        Button(action: reveal) { face }
+        Button(action: open) { face }
             .buttonStyle(.plain)
             .help(url.lastPathComponent)
-            .accessibilityLabel(opensInPlace ? "Look at \(url.lastPathComponent)" : "Show \(url.lastPathComponent) in Finder")
+            .accessibilityLabel(opensInPlace ? "Look at \(url.lastPathComponent)" : "Open \(url.lastPathComponent)")
             .modifier(FileCardMenu(url: url, model: model, card: card))
             .overlay { if selected { Radius.shape(Radius.inner).fill(Tone.text.opacity(0.12)).allowsHitTesting(false) } }
             .animation(Motion.quick, value: selected)
@@ -746,7 +746,7 @@ struct SentThingsBubble<Quote: View>: View {
 }
 
 /// A picture or video sent alone: the picture itself, 232 × 164, with a video's play mark and length (the lab's
-/// `ThingBubble.alonePicture`). A click shows it in Finder.
+/// `ThingBubble.alonePicture`). A click opens it in FERB's viewer.
 private struct AlonePicture: View {
     let url: URL
     @ObservedObject var model: NotchModel
@@ -754,7 +754,7 @@ private struct AlonePicture: View {
     @StateObject private var card = FileCardState()
 
     var body: some View {
-        Button { card.reveal(url, with: model) } label: {
+        Button { card.open(url, with: model) } label: {
             FileThumbnail(path: url.path, size: CGSize(width: 232, height: 164))
                 .overlay {
                     if GivenFileKind(url) == .video {
@@ -771,7 +771,7 @@ private struct AlonePicture: View {
         }
         .buttonStyle(.plain)
         .help(url.lastPathComponent)
-        .accessibilityLabel("\(url.lastPathComponent). Show in Finder")
+        .accessibilityLabel("Open \(url.lastPathComponent)")
         .modifier(FileCardMenu(url: url, model: model, card: card))
         .onAppear { GivenFileFacts.shared.load(url) }
     }
@@ -786,7 +786,7 @@ private struct PictureSquare: View {
     @StateObject private var card = FileCardState()
 
     var body: some View {
-        Button { card.reveal(url, with: model) } label: {
+        Button { card.open(url, with: model) } label: {
             FileThumbnail(path: url.path, size: side, onBlue: true)
                 .overlay {
                     if GivenFileKind(url) == .video {
@@ -803,7 +803,7 @@ private struct PictureSquare: View {
         }
         .buttonStyle(.plain)
         .help(url.lastPathComponent)
-        .accessibilityLabel("\(url.lastPathComponent). Show in Finder")
+        .accessibilityLabel("Open \(url.lastPathComponent)")
         .modifier(FileCardMenu(url: url, model: model, card: card))
         .onAppear { GivenFileFacts.shared.load(url) }
     }
@@ -818,7 +818,7 @@ private struct ThingCellTile: View {
     @StateObject private var card = FileCardState()
 
     var body: some View {
-        Button { card.reveal(url, with: model) } label: {
+        Button { card.open(url, with: model) } label: {
             Group {
                 switch GivenFileKind(url) {
                 case .picture:
@@ -839,7 +839,7 @@ private struct ThingCellTile: View {
         }
         .buttonStyle(.plain)
         .help(url.lastPathComponent)
-        .accessibilityLabel("\(url.lastPathComponent). Show in Finder")
+        .accessibilityLabel("Open \(url.lastPathComponent)")
         .modifier(FileCardMenu(url: url, model: model, card: card))
         .onAppear { GivenFileFacts.shared.load(url) }
     }
@@ -1149,8 +1149,9 @@ private struct PageThumbnail: View {
 // MARK: - The drop place (re.given.drop)
 
 /// The place the closed notch grows under the camera when a drag starts anywhere (the lab's `DropWell`): what is
-/// carried, then “Drop here to give FERB 3 things”; over it, his blue and “Let go to give FERB 3 things”; while FERB
-/// listens, red and “FERB is listening. Drop these again when it’s done.”
+/// carried, then “Drop here”; over it, his blue and “Let go to drop” (owner, 2026-12-05: "drop the line 'to give ferb x
+/// things' - its jsut wierd af. jsut keep texts normla for a drop box."); while FERB listens, red and “FERB is
+/// listening. Drop these again when it’s done.”
 struct DropWellView: View {
     @ObservedObject var model: NotchModel
 
@@ -1161,7 +1162,6 @@ struct DropWellView: View {
         return model.isDropTarget ? .over : .waiting
     }
     private var count: Int { model.dropWell?.count ?? 0 }
-    private var things: String { count == 1 ? "1 thing" : "\(count) things" }
 
     var body: some View {
         VStack(spacing: Space.s) {
@@ -1174,8 +1174,8 @@ struct DropWellView: View {
             .opacity(well == .refused ? 0.5 : 1)
             ZStack {
                 switch well {
-                case .waiting: Text("Drop here to give FERB \(things)").ink(.strong, .dim).transition(.swap)
-                case .over: Text("Let go to give FERB \(things)").ink(.strong).transition(.swap)
+                case .waiting: Text("Drop here").ink(.strong, .dim).transition(.swap)
+                case .over: Text("Let go to drop").ink(.strong).transition(.swap)
                 case .refused:
                     Text("FERB is listening. Drop these again when it’s done.").ink(.note, color: Lamp.redSoft).transition(.swap)
                 }
@@ -1184,7 +1184,7 @@ struct DropWellView: View {
         .frame(maxWidth: .infinity)
         .frame(height: 96)
         .background(fill, in: Radius.shape(Radius.surface))
-        .padding(.horizontal, Space.s)
+        .padding(.horizontal, Space.l)           // the lab's Peek: 16 at each side of the 360
         .padding(.top, Space.s)
         .animation(Motion.quick, value: well)
         .accessibilityElement(children: .combine)

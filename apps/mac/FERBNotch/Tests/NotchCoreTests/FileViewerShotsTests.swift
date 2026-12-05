@@ -1,0 +1,297 @@
+import AppKit
+import AVFoundation
+import AVKit
+import PDFKit
+import SwiftUI
+import XCTest
+import FerbKit
+@testable import FERBNotch
+@testable import NotchCore
+
+/// FERB's file viewer as FERB.app draws it, for the owner (FERB_VIEWER_SHOTS names a folder; nothing is compared).
+@MainActor
+final class FileViewerShotsTests: XCTestCase {
+    private var folder: URL!
+    private var files: URL!
+
+    override func setUp() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["FERB_VIEWER_SHOTS"], !dir.isEmpty else {
+            throw XCTSkip("FERB_VIEWER_SHOTS")
+        }
+        folder = URL(fileURLWithPath: dir)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        files = FileManager.default.temporaryDirectory.appendingPathComponent("ferb-viewer-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+        let made = files!
+        addTeardownBlock { try? FileManager.default.removeItem(at: made) }
+    }
+
+    private func model() -> NotchModel {
+        let model = NotchModel(rpc: ScriptedRPC(), preferences: scratchDefaults("ferb-viewer"))
+        model.onPresentationChange = { _ in }
+        model.onBackgroundChange = { _ in }
+        return model
+    }
+
+    private func write(_ view: NSView, _ name: String) throws {
+        for _ in 0..<8 {
+            view.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds), name)
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+        try png.write(to: folder.appendingPathComponent(name + ".png"))
+    }
+
+    /// A file a task made, as its card in a reply (the click's result is said under it: the card can't draw Finder).
+    func testAFileCard() throws {
+        let url = files.appendingPathComponent("Afternoon brief.pdf")
+        try Data("%PDF-1.4\n".utf8).write(to: url)
+        let card = VStack(alignment: .leading, spacing: 10) {
+            HStack { FileChip(url: url, model: model()); Spacer() }
+            Text("(test note, not drawn by FERB) A click on this card opens it in FERB's viewer (NotchModel.openFile)")
+                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+        }
+        .padding(16).frame(width: 420, alignment: .leading)
+        let host = NSHostingView(rootView: card.background(Color.black))
+        host.frame = CGRect(origin: .zero, size: host.fittingSize)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        try write(host, "card--file-chip")
+        withExtendedLifetime(window) {}
+    }
+
+    // MARK: The viewer, one kind at a time
+
+    private let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+
+    /// The viewer's window for a file. A PDF's pages, a video's frame and Quick Look's preview are drawn by the window
+    /// server, which `cacheDisplay` never sees, so the viewer's content is shown in a borderless window placed far off
+    /// every display (it never takes focus, shows on no screen and is ordered out at once) and the window server's own
+    /// picture of that window is written.
+    private func viewer(_ url: URL, _ name: String, wait: TimeInterval = 0.6,
+                        prepare: (FileViewerContent) -> Void = { _ in }) throws {
+        let (panel, content) = FileViewer.make(url, screen: screen)
+        let view = try XCTUnwrap(panel.contentView)
+        panel.contentView = NSView()
+        let size = panel.frame.size
+        let shown = NSWindow(contentRect: CGRect(x: -20_000, y: -20_000, width: size.width, height: size.height),
+                             styleMask: .borderless, backing: .buffered, defer: false)
+        shown.appearance = NSAppearance(named: .darkAqua)
+        shown.backgroundColor = .black
+        shown.contentView = view
+        shown.orderFrontRegardless()
+        defer { shown.orderOut(nil); content.tearDown() }
+        view.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        prepare(content)
+        RunLoop.main.run(until: Date().addingTimeInterval(wait))
+        try writeWindow(shown, name)
+        withExtendedLifetime(panel) {}
+    }
+
+    /// The pointer resting in the middle of `view`, told to every tracking area under it.
+    private func hover(_ view: NSView) {
+        guard let window = view.window else { return }
+        let point = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        for (index, area) in all(view).flatMap(\.trackingAreas).enumerated() {
+            guard let owner = area.owner as? NSResponder else { continue }
+            if let entered = NSEvent.enterExitEvent(with: .mouseEntered, location: point, modifierFlags: [], timestamp: 0,
+                                                    windowNumber: window.windowNumber, context: nil, eventNumber: index,
+                                                    trackingNumber: 0, userData: nil) {
+                owner.mouseEntered(with: entered)
+            }
+            if let moved = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: 0,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: index,
+                                              clickCount: 0, pressure: 0) {
+                owner.mouseMoved(with: moved)
+            }
+        }
+    }
+
+    private typealias WindowImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+
+    /// The window server's picture of one of this test's own windows (no screen recording is involved).
+    private func writeWindow(_ window: NSWindow, _ name: String) throws {
+        let symbol = try XCTUnwrap(dlsym(dlopen(nil, RTLD_NOW), "CGWindowListCreateImage"))
+        let capture = unsafeBitCast(symbol, to: WindowImage.self)
+        // optionIncludingWindow; boundsIgnoreFraming | bestResolution
+        let image = try XCTUnwrap(capture(.null, 1 << 3, UInt32(window.windowNumber), 1 | 1 << 3)?.takeRetainedValue(), name)
+        let png = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        try png.write(to: folder.appendingPathComponent(name + ".png"))
+    }
+
+    private func picture(_ size: CGSize) -> NSImage {
+        NSImage(size: size, flipped: false) { rect in
+            NSGradient(colors: [NSColor(red: 0.98, green: 0.62, blue: 0.32, alpha: 1),
+                                NSColor(red: 0.35, green: 0.22, blue: 0.55, alpha: 1)])?.draw(in: rect, angle: -70)
+            NSColor(white: 1, alpha: 0.9).setFill()
+            NSBezierPath(ovalIn: CGRect(x: rect.width * 0.62, y: rect.height * 0.55, width: 220, height: 220)).fill()
+            NSColor(red: 0.12, green: 0.1, blue: 0.2, alpha: 1).setFill()
+            let hills = NSBezierPath()
+            hills.move(to: .zero)
+            for x in stride(from: 0, through: rect.width, by: 40) {
+                hills.line(to: CGPoint(x: x, y: rect.height * 0.28 + sin(x / 130) * 70))
+            }
+            hills.line(to: CGPoint(x: rect.width, y: 0))
+            hills.close()
+            hills.fill()
+            ("Lake trail, 6:40 pm" as NSString).draw(at: CGPoint(x: 48, y: 48), withAttributes: [
+                .font: NSFont.systemFont(ofSize: 44, weight: .semibold), .foregroundColor: NSColor.white])
+            return true
+        }
+    }
+
+    private func png(_ image: NSImage, _ name: String) throws -> URL {
+        let url = files.appendingPathComponent(name)
+        let tiff = try XCTUnwrap(image.tiffRepresentation)
+        try XCTUnwrap(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])).write(to: url)
+        return url
+    }
+
+    func testAPictureZoomedIn() throws {
+        let url = try png(picture(CGSize(width: 1600, height: 1000)), "Lake trail.png")
+        try viewer(url, "viewer--picture-fitted")
+        try viewer(url, "viewer--picture-zoomed") { content in
+            let scroll = content.view as! PictureScrollView
+            scroll.setMagnification(1.0, centeredAt: CGPoint(x: 1100, y: 720))
+            content.zoom(in: true)
+        }
+    }
+
+    func testAPDFPage() throws {
+        let url = files.appendingPathComponent("Afternoon brief.pdf")
+        var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let context = try XCTUnwrap(CGContext(url as CFURL, mediaBox: &box, nil))
+        for page in 1...3 {
+            context.beginPDFPage(nil)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            ("Afternoon brief" as NSString).draw(at: CGPoint(x: 64, y: 700), withAttributes: [
+                .font: NSFont.systemFont(ofSize: 26, weight: .bold), .foregroundColor: NSColor.black])
+            ("Thursday · page \(page) of 3" as NSString).draw(at: CGPoint(x: 64, y: 672), withAttributes: [
+                .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.darkGray])
+            let body = """
+            The supplier call moved to Tuesday at 10. Sam has the venue's floor plan and will confirm the \
+            number of tables by Friday. The electricity bill was paid this morning; the receipt is in the \
+            Bills folder.
+
+            Next week: the brief goes out on Monday, the team lunch is at Lantern Kitchen at 1, and the new \
+            printer arrives on Wednesday.
+            """
+            (body as NSString).draw(in: CGRect(x: 64, y: 420, width: 484, height: 230), withAttributes: [
+                .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.black])
+            NSGraphicsContext.restoreGraphicsState()
+            context.endPDFPage()
+        }
+        context.closePDF()
+        try viewer(url, "viewer--pdf-page")
+    }
+
+    // synchronous: AVFoundation answers on the main queue, which a nested run loop inside an async test never drains
+    func testAVideosFirstFrameWithItsControls() throws {
+        let url = files.appendingPathComponent("Harbour at dusk.mov")
+        try makeVideo(url)
+        try viewer(url, "viewer--video", wait: 2) { content in
+            let player = (content.view as? AVPlayerView)?.player
+            for _ in 0..<60 where player?.currentItem?.status != .readyToPlay {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            XCTAssertEqual(player?.currentItem?.status, .readyToPlay)
+            // AVKit builds its controls for a window on screen; this one is off every display, so they are asked for
+            // again here, then the pointer rests over the video as when he moves it there
+            if let video = content.view as? AVPlayerView {
+                video.controlsStyle = .none
+                video.controlsStyle = .inline
+                RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            }
+            self.hover(content.view)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        }
+    }
+
+    /// A two-second movie of invented frames.
+    private func makeVideo(_ url: URL) throws {
+        let size = CGSize(width: 1280, height: 720)
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.width, AVVideoHeightKey: size.height])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB,
+            kCVPixelBufferWidthKey as String: size.width, kCVPixelBufferHeightKey as String: size.height])
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        let frame = picture(size)
+        for index in 0..<20 {
+            while !input.isReadyForMoreMediaData { usleep(5_000) }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, try XCTUnwrap(adaptor.pixelBufferPool), &buffer)
+            let pixels = try XCTUnwrap(buffer)
+            CVPixelBufferLockBaseAddress(pixels, [])
+            let context = CGContext(data: CVPixelBufferGetBaseAddress(pixels), width: Int(size.width),
+                                    height: Int(size.height), bitsPerComponent: 8,
+                                    bytesPerRow: CVPixelBufferGetBytesPerRow(pixels), space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue)
+            if let context, let image = frame.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                context.draw(image, in: CGRect(origin: .zero, size: size))
+            }
+            CVPixelBufferUnlockBaseAddress(pixels, [])
+            adaptor.append(pixels, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: 10))
+        }
+        input.markAsFinished()
+        let finished = DispatchSemaphore(value: 0)
+        writer.finishWriting { finished.signal() }
+        finished.wait()
+        XCTAssertEqual(writer.status, .completed, "\(String(describing: writer.error))")
+    }
+
+    func testATextFile() throws {
+        let url = files.appendingPathComponent("Packing list.txt")
+        try """
+        Packing list for the weekend
+
+        - Rain jacket and the warm hat
+        - Two books (the one about bridges, and the novel Sam lent me)
+        - Charger, headphones, the small speaker
+        - Trail snacks: almonds, dried apricots, dark chocolate
+        - Swimming things, in case the lake is warm enough
+
+        Before leaving: water the plants, take the bins out, leave a key with the neighbours.
+        """.write(to: url, atomically: true, encoding: .utf8)
+        try viewer(url, "viewer--text")
+    }
+
+    func testACodeFile() throws {
+        let url = files.appendingPathComponent("rates.py")
+        try """
+        import json
+        from datetime import date
+
+
+        def monthly_total(readings: list[dict]) -> float:
+            \"\"\"Adds up a month of meter readings, in kWh, at the day's rate.\"\"\"
+            total = 0.0
+            for reading in readings:
+                rate = 0.32 if reading["peak"] else 0.18
+                total += reading["kwh"] * rate
+            return round(total, 2)
+
+
+        if __name__ == "__main__":
+            with open("readings.json") as file:
+                readings = json.load(file)
+            print(f"{date.today():%B}: {monthly_total(readings):.2f}")
+        """.write(to: url, atomically: true, encoding: .utf8)
+        try viewer(url, "viewer--code")
+    }
+
+    func testAKindNothingElseShows() throws {
+        let url = files.appendingPathComponent("Studio session.ferbmix")
+        try Data((0..<4096).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ 7) }).write(to: url)
+        try viewer(url, "viewer--unknown-kind")
+    }
+}

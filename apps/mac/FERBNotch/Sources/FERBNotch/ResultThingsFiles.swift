@@ -4,8 +4,8 @@ import NotchCore
 import SwiftUI
 
 // Files FERB made or moved, answers shown whole (a table, a list), and pictures (APP-1192, the redesign's
-// re.thing.files, .answers, .pictures and re.given.answers). A file's first verb is Open and Show in Finder its second
-// (the lab over APP-715); a file moved since says so at once with Find it. The context menu and the drag-out stay
+// re.thing.files, .answers, .pictures and re.given.answers). A file's first verb is Open, in FERB's own viewer (owner,
+// 2026-12-05), and Show in Finder its second (the lab over APP-1215); a file moved since says so at once with Find it. The context menu and the drag-out stay
 // every file's own (APP-573, FileCardMenu).
 
 // MARK: - Files
@@ -75,13 +75,13 @@ struct FileThing: View {
                 VStack(alignment: .leading, spacing: Space.m) {
                     BigPicture(path: url.path, height: kind == .video ? 186 : 196,
                                length: kind == .video ? facts.facts(url)?.length : nil, video: kind == .video)
-                        .onTapGesture { model.onOpenDocument?(url) }
+                        .onTapGesture { open() }
                     ThingRow(url.lastPathComponent, line: pictureLine) { EmptyView() } verbs: {
                         if kind == .video {
-                            Verb("Play") { model.onOpenDocument?(url) }
+                            Verb("Play") { open() }
                         } else {
                             Verb("Show in Finder", .quiet) { card.reveal(url, with: model) }
-                            Verb("Open") { model.onOpenDocument?(url) }
+                            Verb("Open") { open() }
                         }
                     }
                 }
@@ -127,9 +127,7 @@ struct FileThing: View {
         return place
     }
 
-    private func open() {
-        if FileManager.default.fileExists(atPath: url.path) { model.onOpenDocument?(url) } else { card.reveal(url, with: model) }
-    }
+    func open() { card.open(url, with: model) }
 }
 
 /// Several files FERB made: one thing, their pages fanned, how many and the folder, then each file by name and length,
@@ -187,9 +185,7 @@ private struct FileLine: View {
             .padding(.horizontal, Space.s)
             .padding(.vertical, 5)
         }
-        .onTapGesture {
-            if FileManager.default.fileExists(atPath: url.path) { model.onOpenDocument?(url) } else { card.reveal(url, with: model) }
-        }
+        .onTapGesture { card.open(url, with: model) }
         .modifier(FileCardMenu(url: url, model: model, card: card))
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Open \(url.lastPathComponent)")
@@ -203,6 +199,8 @@ struct AnswerFile: View {
     @ObservedObject var model: NotchModel
     @ObservedObject private var facts = GivenFileFacts.shared
     @StateObject private var card = FileCardState()
+
+    func open() { card.open(url, with: model) }
 
     var body: some View {
         let gone = card.unavailable || facts.facts(url)?.missing == true
@@ -221,7 +219,7 @@ struct AnswerFile: View {
                 Spacer(minLength: Space.s)
                 if !gone {
                     HStack(spacing: 6) {
-                        Button("Open") { model.onOpenDocument?(url) }.buttonStyle(.ferb(.regular, compact: true))
+                        Button("Open", action: open).buttonStyle(.ferb(.regular, compact: true))
                         Button("Show in Finder") { card.reveal(url, with: model) }.buttonStyle(.ferb(.quiet, compact: true))
                     }
                 }
@@ -623,7 +621,7 @@ struct PicturesThing: View {
 
     private func open(_ path: String) {
         let url = URL(fileURLWithPath: path)
-        if FileManager.default.fileExists(atPath: path) { model.onOpenDocument?(url) } else { _ = model.revealFile(url) }
+        model.openFile(url)
     }
 
     private func openAll(_ paths: [String]) {

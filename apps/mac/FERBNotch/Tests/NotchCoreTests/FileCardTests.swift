@@ -5,16 +5,18 @@ import XCTest
 @testable import FERBNotch
 @testable import NotchCore
 
-/// File cards and links in the chat (APP-715, APP-716): a click reveals or opens, the name is selectable, nothing
-/// opens on hover and FERB's own views hold no Quick Look view.
+/// File cards and links in the chat (APP-1215, APP-716): a click opens the file in FERB's viewer (owner, 2026-12-05) or
+/// the link in the browser, the name is selectable, nothing opens on hover and the cards hold no Quick Look view.
 @MainActor
 final class FileCardTests: XCTestCase {
     private var revealed: [[URL]] = []
+    private var viewed: [URL] = []
     private var opened: [URL] = []
     private var pasteboard: NSPasteboard!
 
     override func setUp() {
         revealed = []
+        viewed = []
         opened = []
         pasteboard = NSPasteboard.withUniqueName()
     }
@@ -24,6 +26,7 @@ final class FileCardTests: XCTestCase {
     private func makeModel() -> NotchModel {
         let model = NotchModel(preferences: scratchDefaults())
         model.revealInFinder = { [unowned self] in self.revealed.append($0) }
+        model.viewInFERB = { [unowned self] in self.viewed.append($0) }
         model.openURL = { [unowned self] in self.opened.append($0) }
         model.pasteboard = pasteboard
         model.onQuickLook = { _ in XCTFail("a click never opens Quick Look") }
@@ -55,11 +58,11 @@ final class FileCardTests: XCTestCase {
         try XCTUnwrap(views(in: hosting).compactMap { $0 as? SelectableNameView }.first { $0.string == text })
     }
 
-    // decision: APP-715
-    /// Every file card in chat (a reply's file, a task's file chip, a composer attachment) reveals its file in Finder
-    /// on a plain click, and no card's view tree holds a QLPreviewView (crash 2026-11-05: a hover popover's
-    /// QLPreviewView closed before Quick Look activated and aborted FERBNotch).
-    func testAFileCardsClickRevealsItInFinderAndNoCardHoldsAQuickLookView() throws {
+    // decision: APP-1215
+    /// Every file card in chat (a reply's file, a task's file chip, a composer attachment) opens its file in FERB's
+    /// viewer on a plain click (owner, 2026-12-05), and no card's view tree holds a QLPreviewView (crash 2026-11-05: a
+    /// hover popover's QLPreviewView closed before Quick Look activated and aborted FERBNotch).
+    func testAFileCardsClickOpensItInFERBsViewerAndNoCardHoldsAQuickLookView() throws {
         let url = try scratchFile()
         let model = makeModel()
         let cards: [AnyView] = [AnyView(ArtifactRow(url: url, model: model)), AnyView(FileChip(url: url, model: model))]
@@ -68,29 +71,50 @@ final class FileCardTests: XCTestCase {
             try name(in: hosting, "report final.md").finishPress(clickCount: 1)
             XCTAssertFalse(views(in: hosting).contains { $0 is QLPreviewView })
         }
-        // a thing in his sent message (re.given): its click is the same reveal; a document still in the composer opens
-        // above the row instead (re.given.open), never in a Quick Look view
+        // a thing in his sent message (re.given): its click is the same; a document still in the composer opens above
+        // the row instead (re.given.open), never in a Quick Look view
         let tile = GivenFileTile(url: url, model: model, onRemove: {})
         XCTAssertFalse(views(in: host(AnyView(tile))).contains { $0 is QLPreviewView })
-        tile.reveal()
+        tile.open()
         XCTAssertEqual(model.shownFile, url)
-        XCTAssertEqual(revealed, [[url], [url]])
+        XCTAssertEqual(viewed, [url, url])
         let sent = GivenFileTile(url: url, model: model, onBlue: true)
         XCTAssertFalse(views(in: host(AnyView(sent))).contains { $0 is QLPreviewView })
-        sent.reveal()
-        XCTAssertEqual(revealed, [[url], [url], [url]])
+        sent.open()
+        XCTAssertEqual(viewed, [url, url, url])
+        XCTAssertEqual(revealed, [])
         XCTAssertEqual(model.previewPopoverCount, 0)
+        // a folder has no viewer: it shows in Finder
+        let folder = url.deletingLastPathComponent()
+        XCTAssertTrue(model.openFile(folder))
+        XCTAssertEqual(revealed, [[folder]])
+        XCTAssertEqual(viewed.count, 3)
     }
 
-    // decision: APP-715
-    func testAMissingFileRevealsNothingAndTheCardSaysSo() throws {
+    // decision: APP-1215
+    // decision: APP-1215
+    /// A file FERB made, shown as a thing in a request's slip or inside an answer (re.thing.files,
+    /// re.given.answers): its Open is FERB's viewer too, and Show in Finder stays its own verb.
+    func testAThingsOpenIsFERBsViewer() throws {
+        let url = try scratchFile()
+        let model = makeModel()
+        FileThing(url: url, model: model).open()
+        AnswerFile(url: url, model: model).open()
+        XCTAssertEqual(viewed, [url, url])
+        XCTAssertEqual(revealed, [])
+    }
+
+    func testAMissingFileOpensNothingAndTheCardSaysSo() throws {
         let url = try scratchFile()
         try FileManager.default.removeItem(at: url)
         let model = makeModel()
         let card = FileCardState()
+        card.open(url, with: model)
+        XCTAssertTrue(card.unavailable)
         card.reveal(url, with: model)
         XCTAssertTrue(card.unavailable)
         XCTAssertEqual(revealed, [])
+        XCTAssertEqual(viewed, [])
         XCTAssertEqual(FileCardState.unavailableLine, "This file is no longer available.")
 
         let hosting = host(ArtifactRow(url: url, model: model), sized: false)
@@ -100,6 +124,7 @@ final class FileCardTests: XCTestCase {
         hosting.layoutSubtreeIfNeeded()
         XCTAssertGreaterThan(hosting.fittingSize.height, before)    // the line is shown under the card
         XCTAssertEqual(revealed, [])
+        XCTAssertEqual(viewed, [])
     }
 
     // decision: APP-1194
@@ -132,7 +157,8 @@ final class FileCardTests: XCTestCase {
     }
 
     // decision: APP-716
-    /// Selecting the name (a drag, a double-click) never reveals; the menu copies the selection and the path.
+    /// Selecting the name (a drag, a double-click) never opens; the menu copies the selection and the path, and its
+    /// Reveal in Finder shows the file in Finder.
     func testSelectingTheNameDoesNotActAndTheMenuCopiesThePath() throws {
         let url = try scratchFile()
         let model = makeModel()
@@ -141,7 +167,7 @@ final class FileCardTests: XCTestCase {
         view.setSelectedRange(NSRange(location: 0, length: 6))
         view.finishPress(clickCount: 1)                           // a drag that selected "report"
         view.finishPress(clickCount: 2)                           // a double-click
-        XCTAssertEqual(revealed, [])
+        XCTAssertEqual(viewed, [])
         let event = NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
                                        windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
         let menu = try XCTUnwrap(view.menu(for: event))
@@ -150,12 +176,15 @@ final class FileCardTests: XCTestCase {
         let copyPath = try XCTUnwrap(menu.items.first { $0.title == "Copy path" })
         _ = copyPath.target?.perform(copyPath.action, with: copyPath)
         XCTAssertEqual(pasteboard.string(forType: .string), url.path)
+        let reveal = try XCTUnwrap(menu.items.first { $0.title == "Reveal in Finder" })
+        _ = reveal.target?.perform(reveal.action, with: reveal)
+        XCTAssertEqual(revealed, [[url]])
         view.setSelectedRange(NSRange(location: 0, length: 0))
         view.finishPress(clickCount: 1)
-        XCTAssertEqual(revealed, [[url]])
+        XCTAssertEqual(viewed, [url])
     }
 
-    // decision: APP-715, APP-589
+    // decision: APP-1215, APP-589
     /// A site in the sites row opens its https page on click and copies its link; anything that isn't a plain host
     /// opens nothing.
     func testASiteOpensOnClickAndOnlyAPlainHostBecomesALink() throws {

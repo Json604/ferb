@@ -148,8 +148,7 @@ final class TranscriptScrollProbeTests: XCTestCase {
         let most = max(0, (scroll.documentView?.frame.height ?? 0) - clip.bounds.height)
         XCTAssertGreaterThan(most, 1000, "a day longer than the view")
         for edge in ["top", "end"] {
-            // the end as it stands now: the rows the top's visit measured changed the day's height (a request folded
-            // to its outcome is shorter than its estimate, RQ-G21)
+            // the end as it stands now: the rows the top's visit measured changed the day's height
             let place = edge == "top" ? 0 : max(0, (scroll.documentView?.frame.height ?? 0) - clip.bounds.height)
             clip.scroll(to: CGPoint(x: 0, y: place))
             scroll.reflectScrolledClipView(clip)
@@ -322,17 +321,6 @@ final class TranscriptScrollProbeTests: XCTestCase {
             out[view.string] = frame.minY
         }
         for text in twice { out[text] = nil }
-        // a request folded to its outcome (RQ-G21) draws its one line in SwiftUI, with no message text view: its row
-        // in view counts as shown, by its row
-        if let list = (scroll.documentView as? ListTable)?.list {
-            for (key, row) in list.hosts {
-                guard case let .entry(_, hidden) = row.row, hidden.contains(TranscriptRow.outcomeFold) else { continue }
-                let view = row.controller.view
-                guard view.superview != nil, !view.isHiddenOrHasHiddenAncestor else { continue }
-                let frame = view.convert(view.bounds, to: scroll)
-                if frame.intersects(shown) && frame.height > 0 { out["row:" + key] = frame.minY }
-            }
-        }
         return out
     }
 

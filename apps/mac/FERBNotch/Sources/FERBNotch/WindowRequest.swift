@@ -261,7 +261,7 @@ struct RequestPlacePage: View {
     }
 
     /// While it is going (re.window.request, Running): the live line (or what it waits for) with the track, the page
-    /// FERB sees now, large, under the words that say so, and Stop.
+    /// FERB sees, large, as one still frame (TaskStillFrame), under the words that say so, and Stop.
     private func now(_ row: TaskHistoryRow) -> some View {
         let item = notch?.taskItems.first { $0.backendID == row.id }
         let status = item.map { ["needs_user", "paused"].contains($0.status) ? $0.status : row.status } ?? row.status
@@ -283,8 +283,8 @@ struct RequestPlacePage: View {
                 }
             }
             if let notch, let item {
-                // the page FERB sees, large: the notch's own live picture, streaming only while this window shows it
-                TaskVideoView(preview: notch.preview(for: item), compact: true)
+                // the page FERB sees, large: one still frame, never live video in the window (TaskStillFrame)
+                TaskStillFrame(preview: notch.preview(for: item))
                     .frame(maxWidth: .infinity)
                     .frame(height: 150)
                     .clipShape(Radius.shape(Radius.inner))

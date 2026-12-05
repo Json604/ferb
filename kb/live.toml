@@ -3047,10 +3047,9 @@ title = "File cards and links: nothing on hover, a click reveals or opens, names
 area = "app"
 surface = "FERB.app with this build; a disposable file FERB wrote in a task, a file attached to the composer, a reply with two or more sites"
 request = "Ask FERB for a small task that writes a file in a disposable folder and visits two sites. Hover slowly over the reply's file, a composer attachment, the site and \"+N\". Click each; click a site in the +N list. Drag across a file name, press Command-C and paste elsewhere. Right-click a file (Copy path) and a site (Copy link). Delete the file in Finder and click its card. Press Space with the result selected; drag the file to the Desktop."
-pass = "Hovering opens nothing and FERB never quits. A click on a file or attachment shows it selected in Finder; a site opens in your default browser; \"+N\" opens the list and each site in it opens on click. Dragging across a name selects it and Command-C copies it, without revealing the file. Copy path and Copy link copy them. A deleted file's card says \"This file is no longer available.\" Space shows Quick Look's own window and the drag-out copies the file."
-decisions = ["APP-715", "APP-716", "APP-573", "APP-700"]
+pass = "Hovering opens nothing and FERB never quits. A click on a reply's file opens it in FERB's viewer; a composer attachment opens in place above the box; a site opens in your default browser; \"+N\" opens the list and each site in it opens on click. Dragging across a name selects it and Command-C copies it, without revealing the file. Copy path and Copy link copy them. A deleted file's card says \"This file is no longer available.\" Space shows Quick Look's own window and the drag-out copies the file."
+decisions = ["APP-1215", "APP-716", "APP-573", "APP-700"]
 sitting = "after this change is installed"
-waiver = "waived for v0.27.1: owner used the build day to day on 2026-11-06 and reviewed the 0.27.1 play in the playground; the remaining live checks are deferred to the next release (owner chose: Pass 4, waive the rest)"
 
 [LIVE-774]
 title = "Paste, undo and redo work in FERB's question boxes"

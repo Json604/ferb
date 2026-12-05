@@ -3,9 +3,10 @@ import NotchCore
 import FerbKit
 import SwiftUI
 
-// File cards and links in the chat (APP-715, owner 2026-11-05): nothing opens on hover; a click reveals the file in
-// Finder or opens the link; the name can be selected and copied. FERB's own views hold no Quick Look view: Quick Look
-// is the system's panel (Space, the context menu), so a closing popover can't tear down an unactivated preview.
+// File cards and links in the chat (APP-1215, owner 2026-11-05): nothing opens on hover; a click opens the file in
+// FERB's own viewer (owner, 2026-12-05, superseding APP-1215's Finder click: FileViewer) or the link in the browser; the
+// name can be selected and copied; Reveal in Finder stays in the menu. The cards themselves hold no Quick Look view: the
+// viewer's preview lives in its own window, made and closed with it, so a closing popover can't tear one down.
 
 /// One action a file card or link offers in its context menu, shared by SwiftUI's menu and the name's own.
 struct CardAction: Identifiable {
@@ -34,6 +35,9 @@ struct CardAction: Identifiable {
 final class FileCardState: ObservableObject {
     static let unavailableLine = "This file is no longer available."
     @Published private(set) var unavailable = false
+    /// A click: the file in FERB's viewer.
+    func open(_ url: URL, with model: NotchModel) { unavailable = !model.openFile(url) }
+    /// The menu's Reveal in Finder.
     func reveal(_ url: URL, with model: NotchModel) { unavailable = !model.revealFile(url) }
 }
 
@@ -184,19 +188,19 @@ struct FileCardMenu: ViewModifier {
     }
 }
 
-/// A file in a reply: a click reveals it in Finder, selected.
+/// A file in a reply: a click opens it in FERB's viewer.
 struct ArtifactRow: View {
     let url: URL
     @ObservedObject var model: NotchModel
     @StateObject private var card = FileCardState()
     @State private var hovered = false
-    func reveal() { card.reveal(url, with: model) }
+    func open() { card.open(url, with: model) }
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Button(action: reveal) {
+            Button(action: open) {
                 HStack(spacing: 6) {
                     Image(systemName: "doc").font(.system(size: 11, weight: .medium)).foregroundStyle(Tone.textDim)
-                    SelectableName(text: url.lastPathComponent, size: Ink.label.size, weight: .medium, click: reveal,
+                    SelectableName(text: url.lastPathComponent, size: Ink.label.size, weight: .medium, click: open,
                                    actions: CardAction.file(url, model: model, card: card))
                 }
                 .padding(.horizontal, Space.s).frame(height: Metric.control)
@@ -206,7 +210,7 @@ struct ArtifactRow: View {
                 .opacity(card.unavailable ? 0.45 : 1)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Show \(url.lastPathComponent) in Finder")
+            .accessibilityLabel("Open \(url.lastPathComponent)")
             .modifier(FileCardMenu(url: url, model: model, card: card))
             if card.unavailable { FileUnavailableLine().padding(.leading, 7) }
         }

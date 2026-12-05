@@ -6,11 +6,23 @@ import FerbKit
 /// The running tasks by "N active tasks" (APP-900, superseding APP-899's ring: the owner kept the earlier circles, "i
 /// wnat previous with your approached + adn exapn list"): at most two round live pictures with their amber outline and
 /// dot, then a "+N" chip that opens the others as a plain list. A click on a picture shows its short view (the larger
-/// picture, its line, Detach activity).
+/// picture, its line, Detach activity). Like a stack of faces in other apps (owner, 2026-12-05: "on hover its displays
+/// and taeks the clik to open it too"): the picture under the pointer comes to the front, lit as an open one is, with
+/// its task's name at once in a small label above it, and a click anywhere on any picture opens that task.
 struct TaskActivityBubble: View {
     @ObservedObject var model: NotchModel
-    @State private var hoveredTaskID: String?
+    /// The task whose short view is open.
+    @State private var openedTaskID: String?
     @State private var listOpen = false
+    /// The pictures the pointer is over (two at once where they overlap): the one in front is the one pointed at.
+    @State private var pointerOver: Set<String>
+
+    /// `pointing`, `opened`: a task's picture drawn as under the pointer, or with its short view open (the shot tests).
+    init(model: NotchModel, pointing: String? = nil, opened: String? = nil) {
+        self.model = model
+        _pointerOver = State(initialValue: pointing.map { [$0] } ?? [])
+        _openedTaskID = State(initialValue: opened)
+    }
 
     /// The round picture's size.
     static let size: CGFloat = 27
@@ -32,13 +44,20 @@ struct TaskActivityBubble: View {
     private var remaining: [TaskItem] { Array(activeTasks.dropFirst(2)) }
     /// Live only while someone can see it (APP-403, APP-407): the notch open and not stepped aside.
     private var live: Bool { model.expanded && !model.isYielded }
+    /// The picture pointed at: of those under the pointer, the one in front (the later one).
+    private var pointed: String? { featured.last { pointerOver.contains($0.id) }?.id }
 
     var body: some View {
         HStack(spacing: Space.s) {
             // the kit's WorkRow: up to two round pictures laid over each other, then "+N" (APP-900)
             HStack(spacing: -6) {
-                ForEach(featured) { item in taskButton(item) }
+                ForEach(featured) { item in
+                    let lifted = pointed == item.id || openedTaskID == item.id
+                    taskButton(item, lifted: lifted).zIndex(lifted ? 1 : 0)
+                }
             }
+            .animation(Motion.hover, value: pointed)
+            .animation(Motion.hover, value: openedTaskID)
             if !remaining.isEmpty {
                 // re.notch.watch: "+N" on a capsule, lit while its panel is open
                 Button { withAnimation(Motion.quick) { listOpen.toggle() } } label: {
@@ -59,34 +78,90 @@ struct TaskActivityBubble: View {
         }
         .onChange(of: activeTasks.map(\.id)) { _, ids in
             model.discardFinishedPreviews()
-            if let hoveredTaskID, !ids.contains(hoveredTaskID) { self.hoveredTaskID = nil }
+            if let openedTaskID, !ids.contains(openedTaskID) { self.openedTaskID = nil }
+            pointerOver.formIntersection(ids)
             if remaining.isEmpty { listOpen = false }
         }
         .onChange(of: model.previewDismissalRevision) { _, _ in
-            hoveredTaskID = nil
+            openedTaskID = nil
             listOpen = false
         }
         .onChange(of: model.expanded) { _, expanded in
-            if !expanded { hoveredTaskID = nil; listOpen = false }
+            if !expanded { openedTaskID = nil; listOpen = false; pointerOver = [] }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Task activity")
     }
 
-    private func taskButton(_ item: TaskItem) -> some View {
-        Button { hoveredTaskID = item.id } label: {
+    /// `lifted`: pointed at, or its short view open (the lab's lit circle, re.notch.watch): in front, a little larger.
+    private func taskButton(_ item: TaskItem, lifted: Bool) -> some View {
+        Button { openedTaskID = item.id } label: {
             // Live while visible (APP-403): not while the notch is closed or stepped aside for another window.
             RoundTaskPicture(preview: model.preview(for: item), active: live)
-                .scaleEffect(hoveredTaskID == item.id ? 1.08 : 1)      // lit while its short view is open
+                // the whole round picture takes the click, and nothing outside it
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .popover(isPresented: Binding(get: { hoveredTaskID == item.id },
-                                     set: { if !$0, hoveredTaskID == item.id { hoveredTaskID = nil } }), arrowEdge: .bottom) {
-            TaskShortView(model: model, subject: PreviewSubject(taskID: item.id)) { hoveredTaskID = nil }
+        .scaleEffect(lifted ? 1.08 : 1)
+        .ferbHover(pointing: true, label: "task picture") { inside in
+            if inside { pointerOver.insert(item.id) } else { pointerOver.remove(item.id) }
+        }
+        // its name at once, above it and running leftwards from it (the pictures stand at the row's right, by View tasks),
+        // while the pointer is on it (not while its short view, which says it, is open)
+        .overlay(alignment: .topTrailing) {
+            if pointed == item.id, openedTaskID != item.id {
+                NameTag(text: item.title)
+                    .offset(y: -(NameTag.height + NameTag.tail + 3))
+                    .transition(.opacity)
+            }
+        }
+        .popover(isPresented: Binding(get: { openedTaskID == item.id },
+                                     set: { if !$0, openedTaskID == item.id { openedTaskID = nil } }), arrowEdge: .bottom) {
+            TaskShortView(model: model, subject: PreviewSubject(taskID: item.id)) { openedTaskID = nil }
                 .background(TaskPreviewWindow(model: model, hidesFromCapture: true))
         }
-        .help(item.title)
         .accessibilityLabel(Self.label(item))
+    }
+
+    /// A running task's name over its round picture: one line in a small floating pill whose tail points down at the
+    /// middle of the picture it names (owner, 2026-12-05: "wheres the pointer that conected their bubble to their
+    /// circle"), ignored by the pointer.
+    private struct NameTag: View {
+        static let height: CGFloat = 22
+        /// The tail's height and width.
+        static let tail: CGFloat = 5
+        static let tailWidth: CGFloat = 10
+        let text: String
+        var body: some View {
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(text).ink(.caption).lineLimit(1).truncationMode(.tail)
+                    .padding(.horizontal, Space.s).frame(height: Self.height)
+                    .background(Tone.floating, in: Capsule())
+                // the tag stands right-aligned with its picture, so the tail sits over the picture's middle
+                Tail().fill(Tone.floating)
+                    .frame(width: Self.tailWidth, height: Self.tail)
+                    .padding(.top, -0.5)                              // no seam between the pill and its tail
+                    .padding(.trailing, TaskActivityBubble.size / 2 - Self.tailWidth / 2)
+            }
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.4), radius: 8, y: 3)
+            .frame(width: 240, alignment: .trailing)
+            .fixedSize()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// The name tag's tail: a small triangle pointing down.
+    private struct Tail: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { path in
+                path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+                path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+                path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+                path.closeSubpath()
+            }
+        }
     }
 
     /// The tasks past the first two (re.notch.watch, "The others"): a solid panel of rows divided by hairlines, each its
@@ -114,7 +189,7 @@ struct TaskActivityBubble: View {
                     }
                     Spacer(minLength: 0)
                     DetachActivityButton(model: model, subject: PreviewSubject(taskID: item.id), title: item.title) {
-                        hoveredTaskID = nil
+                        openedTaskID = nil
                         listOpen = false
                     }
                 }

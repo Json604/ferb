@@ -271,6 +271,58 @@ final class WindowPlacesShotsTests: XCTestCase {
         try today("ferb-is-stopped", world)
     }
 
+    /// A running task's picture on Today and on its page, with an invented frame (FERB_STILL_SHOTS names the folder).
+    /// Settled by awaiting rather than by running the run loop, so the picture's own tasks (its one ask) run meanwhile.
+    private func stillShot(_ name: String, _ world: World, @ViewBuilder page: () -> some View) async throws {
+        let size = CGSize(width: 1020, height: 760)
+        let host = NSHostingView(rootView: Shell(world: world, size: size, page: page))
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        defer { window.contentView = nil }
+        for step in 0..<40 {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(30))
+            if step == 20, world.notch.taskItems.allSatisfy({ world.notch.preview(for: $0).image == nil }) {
+                // a live picture's loop has a frame by now (off screen nobody can see one, APP-407, so it is given)
+                let data = Data(base64Encoded: TaskCirclesShotsTests.inventedFrame(tint: .systemBlue))!
+                for item in world.notch.taskItems { world.notch.preview(for: item).image = NSImage(data: data) }
+            }
+        }
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(host.fittingSize.width, size.width, accuracy: 1, name)
+        guard let dir = ProcessInfo.processInfo.environment["FERB_STILL_SHOTS"], !dir.isEmpty else { return }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+            .write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
+    }
+
+    // decision: APP-406
+    func testARunningTasksPictureInTheWindow() async throws {
+        let frame = ["image": TaskCirclesShotsTests.inventedFrame(tint: .systemBlue), "seq": 1, "state": "working",
+                     "fresh": true, "age_ms": 0] as [String: Any]
+        let world = await todayWorld("still", questions: [], running: [boiler], came: [cameBack[3]])
+        world.rpc.replies["tasks.preview"] = frame
+        let facts = todayFacts(world)
+        try await stillShot("still-frame--today-row", world) {
+            TodayBoard(facts: facts, store: world.store, selection: world.selection, notch: world.notch)
+        }
+        let row = tile(task("t-table", "running", "A table for Thursday", goal: tableGoal, asked: at(9, 2), steps: (2, 4)),
+                       ["kind": "booking", "at": iso(thursday(20, 0))], ["tablemap.example", "lanternkitchen.example"])
+        let page = await self.world("still-request", tasks: [row])
+        page.rpc.replies["tasks.preview"] = frame
+        page.notch.runningTasks = ["t-table": "A table for Thursday"]
+        page.notch.taskActivities["t-table"] = [TaskActivity(title: "Reading reviews of Lantern Kitchen")]
+        page.selection.opened = OpenedRequest(taskID: "t-table", from: .today)
+        try await stillShot("still-frame--request-page", page) {
+            RequestPlacePage(store: page.store, selection: page.selection, opened: OpenedRequest(taskID: "t-table", from: .today),
+                             notch: page.notch)
+        }
+    }
+
     // MARK: A request opened
 
     private let tableGoal = "Find a table for four on Thursday at 8, near the office, and book it under my name. I always want a quiet table."

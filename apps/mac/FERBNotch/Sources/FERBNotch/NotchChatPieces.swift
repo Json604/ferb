@@ -119,107 +119,6 @@ struct DaySummary: Equatable {
     }
 }
 
-/// One thing a past day came to (`chat.history.day`, contract request notch NC-G16).
-struct DayOutcome: Equatable, Identifiable {
-    enum State: String { case done, gaps, failed, asks, stopped, interrupted }
-    let id: String
-    let title: String
-    let outcome: String
-    let state: State
-    let sites: [String]
-    let verb: String?
-    /// The question this request waits on him for now (`asks.approval_id`), for Answer.
-    var askID: String?
-
-    init?(_ value: [String: Any]) {
-        guard let title = value["title"] as? String, let outcome = value["outcome"] as? String else { return nil }
-        id = value["turn"] as? String ?? value["request_id"] as? String ?? UUID().uuidString
-        self.title = title
-        self.outcome = outcome
-        state = (value["state"] as? String).flatMap(State.init(rawValue:)) ?? .done
-        sites = value["sites"] as? [String] ?? []
-        verb = value["verb"] as? String
-    }
-
-    /// One request of a past day as `tasks.list {day}` sends it (e1 §9): its name, its answer's first line in FERB's
-    /// words for how it ended, its sites; Answer on a question left open, Try again on one that couldn't finish.
-    init?(task row: [String: Any]) {
-        guard let id = row["task_id"] as? String else { return nil }
-        let name = ((row["name"] as? String) ?? (row["goal"] as? String) ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return nil }
-        let status = row["status"] as? String ?? ""
-        let answer = (row["answer"] as? String).flatMap {
-            $0.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespaces) }
-        }
-        self.id = id
-        title = name
-        // how it stands, each only when true (e1 §9, ORCH-828): the question open now, who stopped it, its fix
-        let asks = row["asks"] as? [String: Any]
-        let stoppedBy = (row["stopped"] as? [String: Any])?["by"] as? String
-        let canCarryOn = row["can_carry_on"] as? Bool == true
-        let hasFix = Fix(row["fix"]) != nil
-        askID = asks?["approval_id"] as? String
-        if askID != nil {
-            state = .asks
-        } else {
-            switch status {
-            case "done", "done_unverified": state = .done
-            case "done_with_gaps": state = .gaps
-            case "failed": state = .failed
-            case "needs_user", "waiting": state = .asks
-            case "cancelled", "stopped": state = stoppedBy == "you" ? .stopped : .interrupted
-            default: state = .interrupted
-            }
-        }
-        switch state {
-        case .done, .gaps: outcome = answer.flatMap { $0.isEmpty ? nil : $0 } ?? TaskListView.words(status, answer: nil)
-        case .failed: outcome = answer.flatMap { $0.isEmpty ? nil : $0 } ?? TaskListView.words("failed", answer: nil)
-        case .asks:
-            let summary = (asks?["summary"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            outcome = summary.isEmpty ? "Waiting for your answer" : "Still waiting for you: " + summary
-        case .stopped:
-            // "Stopped by you; three parts not done" (the lab's "after the brief" is not sent)
-            let steps = row["steps"] as? [String: Any]
-            let left = ((steps?["total"] as? Int) ?? 0) - ((steps?["done"] as? Int) ?? 0)
-            outcome = TaskListView.words("stopped", answer: nil)
-                + (canCarryOn && left > 0 ? "; " + PlaceCount.words(left) + (left == 1 ? " part not done" : " parts not done") : "")
-        case .interrupted:
-            if status == "paused" {
-                outcome = TaskListView.words("paused", answer: nil,
-                                             pausedWhy: ((row["paused"] as? [String: Any])?["why"] as? String).flatMap { $0.isEmpty ? nil : $0 })
-            } else {
-                // ended another way (his No to its question): its own answer, else "Not finished"
-                outcome = answer.flatMap { $0.isEmpty ? nil : $0 } ?? TaskListView.words("interrupted", answer: nil)
-            }
-        }
-        sites = row["sites"] as? [String] ?? []
-        verb = state == .asks ? "answer" : state == .stopped && canCarryOn ? "do_the_rest"
-            : state == .failed && hasFix ? "try_again" : nil
-    }
-
-    /// Left open: a question never answered, a request stopped with parts left. It stays at the top of its day.
-    var unfinished: Bool { state == .asks || (state == .stopped && verb != nil) }
-
-    var tone: Color {
-        switch state {
-        case .asks: return Lamp.amber
-        case .failed: return Lamp.redSoft
-        case .stopped, .interrupted: return Tone.textDim
-        default: return Tone.text
-        }
-    }
-
-    var verbWords: String? {
-        switch verb {
-        case "answer": return "Answer"
-        case "do_the_rest": return "Do the rest"
-        case "try_again": return "Try again"
-        default: return nil
-        }
-    }
-}
-
 /// Today, the day on show, Tasks and History at the chat's head (re.notch.days): on another day "Today" goes back and
 /// the day on show sits on its own chip.
 struct ChatDaysBar: View {
@@ -316,56 +215,6 @@ struct DayHeader: View {
     }
 }
 
-/// Another day as what it came to (re.notch.days): what was left open first, then each request's name over its one
-/// line, its sites and its verb. A row opens the day's conversation at that request.
-struct DayOutcomesView: View {
-    let outcomes: [DayOutcome]
-    @ObservedObject var model: NotchModel
-
-    var body: some View {
-        // what was left open first: questions, then requests stopped with parts left (re.notch.days), each in the order asked
-        let ordered = outcomes.filter { $0.state == .asks } + outcomes.filter { $0.unfinished && $0.state != .asks }
-            + outcomes.filter { !$0.unfinished }
-        ScrollView(.vertical) {
-            Divided {
-                ForEach(ordered) { outcome in
-                    HStack(alignment: .center, spacing: Space.m) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(outcome.title).ink(.caption, .faint).lineLimit(1)
-                            Text(outcome.outcome).ink(.note, color: outcome.tone).lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: Space.s)
-                        if !outcome.sites.isEmpty { FaviconStack(outcome.sites, size: 14, shown: 3) }
-                        if let verb = outcome.verbWords {
-                            Button(verb) { act(outcome) }.buttonStyle(.ferb(.regular, compact: true))
-                        }
-                    }
-                    .padding(.vertical, Space.s + 1)
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.openDayConversation() }
-                }
-            }
-            .padding(.horizontal, Space.m)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Tone.fill1, in: Radius.shape(Radius.surface))
-        }
-    }
-
-    /// A row's one verb: Answer brings the open question to the composer, Do the rest carries the request on in place
-    /// (e1 §6); Try again opens the day's conversation, where the request's own fix sends his message again.
-    private func act(_ outcome: DayOutcome) {
-        switch outcome.verb {
-        case "answer" where outcome.askID.map { id in model.pendingApprovals.contains { $0.id == id } } == true:
-            model.focusQuestion(outcome.askID!)
-        case "do_the_rest":
-            model.carryOn(taskID: outcome.id, words: "Do the rest")
-        default:
-            model.openDayConversation()
-        }
-    }
-}
-
 /// A day with nothing said (notch.chat.greeting, "Another day, nothing said").
 struct EmptyDayView: View {
     static let height: CGFloat = 96
@@ -382,25 +231,14 @@ struct EmptyDayView: View {
 }
 
 /// A day still loading: the shapes of what is coming, breathing (notch.chat.greeting "Loading today": messages
-/// alternating; re.notch.days "Loading a day": its rows in a card).
+/// alternating). Any day opens as its conversation (owner 2026-12-05), so a past day loads as messages too.
 struct DaySkeletons: View {
-    let today: Bool
-
     var body: some View {
-        if today {
-            VStack(spacing: Space.m) {
-                bubble(mine: true, width: 220)
-                bubble(mine: false, width: 280, lines: 2)
-                bubble(mine: true, width: 160)
-                bubble(mine: false, width: 250, lines: 3)
-            }
-        } else {
-            VStack(alignment: .leading, spacing: Space.s) {
-                ForEach(0..<4, id: \.self) { index in SkeletonRow(title: 110, line: [240, 200, 260, 180][index]) }
-            }
-            .padding(Space.m)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Tone.fill1, in: Radius.shape(Radius.surface))
+        VStack(spacing: Space.m) {
+            bubble(mine: true, width: 220)
+            bubble(mine: false, width: 280, lines: 2)
+            bubble(mine: true, width: 160)
+            bubble(mine: false, width: 250, lines: 3)
         }
     }
 
@@ -471,18 +309,6 @@ extension NotchModel {
         }
     }
 
-    /// Another day's conversation, from its outcomes ("Show the conversation", a row, a verb).
-    func openDayConversation() {
-        dayConversationShown = true
-        onPresentationChange?(true)
-    }
-
-    /// What the shown past day came to, when FERB said (`chat.history.day`); nil: its conversation shows.
-    var shownDayOutcomes: [DayOutcome]? {
-        guard !viewingToday, !inTemporaryChat, !dayConversationShown else { return nil }
-        return dayOutcomes[shownDay]
-    }
-
     /// A History row's line and sites, read once when the row comes on screen (`tasks.list {day}`, e1 §9).
     func loadDaySummary(_ day: Date) {
         guard chatStore.store == .daemon else { return }
@@ -493,23 +319,6 @@ extension NotchModel {
                   let reply = try? await self.rpc.call("tasks.list", params: ["day": HistoryEntry.day(start)]),
                   let rows = reply["tasks"] as? [[String: Any]], let summary = DaySummary(tasks: rows) else { return }
             self.historySummaries[start] = summary
-        }
-    }
-
-    /// A past day's outcomes, asked for when the day opens (contract request notch NC-G16). An older daemon refuses the
-    /// call: the day shows its conversation as before.
-    func refreshDayOutcomes(_ day: Date) {
-        guard chatStore.store == .daemon else { return }
-        let start = Calendar.current.startOfDay(for: day)
-        Task { [weak self] in
-            // the day's requests in the order asked (e1 §9, `tasks.list {day}`); an older daemon refuses the day
-            guard let self, let reply = try? await self.rpc.call("tasks.list", params: ["day": HistoryEntry.day(start),
-                                                                                         "cards": true]),
-                  let rows = reply["tasks"] as? [[String: Any]] else { return }
-            if let summary = DaySummary(tasks: rows) { self.historySummaries[start] = summary }
-            let outcomes = rows.compactMap { DayOutcome(task: $0) }
-            guard !outcomes.isEmpty else { return }
-            self.dayOutcomes[start] = outcomes
         }
     }
 }

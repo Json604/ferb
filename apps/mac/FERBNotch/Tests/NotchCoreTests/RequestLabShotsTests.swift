@@ -371,15 +371,13 @@ final class RequestLabShotsTests: XCTestCase {
         day.savedConversation = archive
         XCTAssertEqual(day.earlierToday.requests, 6)
         try open(day, "re.notch.finished--a-long-day")
-        // every request before the newest folds to what it came to; a click opens one with his words in it
+        // a short day: every request in full, whatever follows it (the owner, 2026-12-05, no fold to its outcome)
         let short = model("short-day")
         var three = ConversationArchive()
         three.turns = Array(archive.turns.suffix(4))
         short.savedConversation = three
         XCTAssertEqual(short.earlierToday.requests, 0)
-        try open(short, "re.notch.finished--folded")
-        short.expandedText.toggle(ExpansionState.key(turn: three.turns[1].id, item: "slip"))
-        try open(short, "re.notch.finished--one-opened")
+        try open(short, "re.notch.finished--short-day-in-full")
     }
 
     // MARK: Memory used (RQ-G25)

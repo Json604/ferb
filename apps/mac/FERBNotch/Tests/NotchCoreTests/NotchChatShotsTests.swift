@@ -206,31 +206,16 @@ final class NotchChatShotsTests: XCTestCase {
         try open(failed, "notch.chat.temporary--couldn’t-start")
 
         let yesterday = pastDay(1)
-        // the day's rows as `tasks.list {day}` sends them (e1 §9, piece 6): each member only when true
-        let rows: [[String: Any]] = [
-            ["task_id": "t-1", "name": "Get the week ready", "status": "cancelled", "answer": "Stopped, as you asked.",
-             "steps": ["done": 1, "total": 4], "stopped": ["by": "you", "why": "stopped by you"], "can_carry_on": true],
-            ["task_id": "t-2", "name": "The electricity bill", "status": "running",
-             "asks": ["approval_id": "ap-9", "summary": "Pay Northgrid $84.20?"]],
-            ["task_id": "t-3", "name": "Morning brief", "status": "done", "answer": "Three decisions; sign the lease by Friday"],
-            ["task_id": "t-4", "name": "A table for Thursday", "status": "done", "answer": "Lantern Kitchen, Thursday at 8, a table for four",
-             "sites": ["lanternkitchen.example", "tablemap.example"]],
-            ["task_id": "t-5", "name": "The parking permit", "status": "failed",
-             "answer": "Couldn’t: the council’s site was down, so nothing was paid", "sites": ["council.example"],
-             "fix": ["kind": "retry", "label": "Try Again"]],
-            // the global stop ended it: failed, FERB's stop, its fix; and one that ended on his No: no `stopped`
-            ["task_id": "t-6", "name": "Flights for the conference", "status": "failed", "answer": "FERB was stopped.",
-             "stopped": ["by": "ferb", "why": "FERB was stopped"], "fix": ["kind": "retry", "label": "Try Again"]],
-            ["task_id": "t-7", "name": "A reply to the landlord", "status": "cancelled", "answer": "Not sent, as you said."]]
-        let read = rows.compactMap { DayOutcome(task: $0) }
-        XCTAssertEqual(read.map(\.verb), ["do_the_rest", "answer", nil, nil, "try_again", "try_again", nil])
-        XCTAssertEqual(read[0].outcome, "Stopped by you; three parts not done")
-        XCTAssertEqual(read[1].askID, "ap-9")
-        XCTAssertEqual(read[6].state, .interrupted)
+        // a past day opens as its conversation, never a list of what it came to (owner 2026-12-05)
         let days = model("days-yesterday")
+        var past = ConversationArchive()
+        turn(&past, "Find a table for four on Thursday", "Booked Lantern Kitchen for Thursday at 8 PM, a table for four.",
+             minutes: Date().timeIntervalSince(yesterday.addingTimeInterval(12 * 3600)) / 60)
+        days.savedConversation = past
         days.selectDay(yesterday, focus: false)
-        days.dayOutcomes[yesterday] = read
-        try open(days, "re.notch.days--left-unfinished")
+        days.historySummaries[days.shownDay] = DaySummary(requests: 1, titles: ["A table for Thursday"],
+                                                          sites: ["lanternkitchen.example"])
+        try open(days, "re.notch.days--yesterday")
 
         let dayLoading = model("days-loading")
         dayLoading.selectDay(yesterday, focus: false)

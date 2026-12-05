@@ -1,8 +1,8 @@
 import Foundation
 
-/// RQ-G21 (re.notch.finished): a request that ended folds to what it came to once another follows it, his words
-/// inside it (they come back when the slip opens). A long day keeps its last few requests in view and folds the ones
-/// before into one line, "6 earlier today", that opens on a click. A request still going, or one waiting for him, is
+/// RQ-G21 (re.notch.finished): a long day keeps its last few requests in view and folds the ones before into one line,
+/// "6 earlier today", that opens on a click. (The lab's fold of each ended request to its outcome is not built: the
+/// owner, 2026-12-05, "if there was a show more why is this new needed??"; a long answer keeps its Show more.) A request still going, or one waiting for him, is
 /// never folded under the line, nor anything after it.
 public enum EarlierToday {
     /// How many requests stay as they are at the end of the day.
@@ -24,14 +24,6 @@ public enum EarlierToday {
         let requests = folded.filter { if case let .turn(turn, _) = $0 { return turn.steeredInto == nil }; return false }.count
         guard requests >= 2 else { return ([], 0) }
         return (folded.map(\.id), requests)
-    }
-
-    /// The newest request on the page (the one that stays as it came).
-    public static func newestTurn(_ entries: [TranscriptEntry]) -> UUID? {
-        for entry in entries.reversed() {
-            if case let .turn(turn, _) = entry, turn.steeredInto == nil { return turn.id }
-        }
-        return nil
     }
 
     /// "6 earlier today".

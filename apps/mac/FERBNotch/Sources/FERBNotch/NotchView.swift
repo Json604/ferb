@@ -10,6 +10,15 @@ struct NotchView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
+            // The drop place the closed notch grows is the lab's peek: solid black under the camera, not the chat's
+            // frost (owner, 2026-12-05: "no way near good looking like in my orignal lab"). Black at once as it grows
+            // (the closed notch is black); it fades with the surface's own spring as the place goes.
+            NotchSurfaceShape(expansion: presentation.expansion, docked: model.isNotchDocked)
+                .fill(Color.black.opacity(showsDropPlace ? 1 : 0))
+                .frame(width: presentation.size.width, height: presentation.size.height)
+                .offset(x: presentation.surfaceOffset.x, y: presentation.surfaceOffset.y)
+                .animation(showsDropPlace || reduceMotion ? nil : Motion.panel, value: showsDropPlace)
+                .allowsHitTesting(false)
             NotchSurfaceShape(expansion: presentation.expansion, docked: model.isNotchDocked)
                 .fill(Lamp.blue.opacity(model.isDropTarget && model.expanded && !model.showsDropWellOverChat ? 0.1 : 0))   // his blue: what he hands over is his (re.given.drop)
                 .frame(width: presentation.size.width, height: presentation.size.height)
@@ -23,9 +32,10 @@ struct NotchView: View {
                         .frame(height: presentation.size.height, alignment: .top)
                 } else if model.compactContent == .dropWell {
                     // a drag under way anywhere: the place to drop it, under the camera (re.given.drop)
+                    // at the place's own 360, not the chat's width: wider, the surface cut its rounded corners off
                     DropWellView(model: model)
                         .padding(.top, model.isNotchDocked ? model.cutoutHeight : 0)
-                        .frame(height: presentation.size.height, alignment: .top)
+                        .frame(width: model.dropWellSize.width, height: presentation.size.height, alignment: .top)
                 } else if model.compactContent == .pulse {
                     Color.clear.frame(height: presentation.size.height)
                 } else if case .reminder(let card, let text)? = model.compactContent {
@@ -114,6 +124,9 @@ struct NotchView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("FERB notch")
     }
+
+    /// The closed notch is the drop place (re.given.drop).
+    private var showsDropPlace: Bool { model.compactContent == .dropWell }
 
     /// The chat body while the notch holds the chat; while the sticky window holds it (APP-745) the notch mounts none.
     @ViewBuilder private var bodyContent: some View {
