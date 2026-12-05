@@ -5520,3 +5520,40 @@ status = "active"
 rule = "Narrows APP-896 and APP-897 for APP-1192 (re.ask.code). A question's hidden input (a code or a secret) draws its field on the redesign's dark well (black 28% over the panel, blue ring while focused) instead of FerbField's light fill. Every other field keeps APP-896's look, and APP-897 holds for all: the transcript table's near-black editing background never shows, in the well or out of it."
 why = "APP-1192 (owner): every lab gap is built as the lab draws it; the lab's SealedField is the exact thing's dark well. The past bug was AppKit's #1E1E1E editor background, which the test still refuses."
 paths = ["apps/mac/FERBNotch/Sources/FERBNotch/ApprovalView.swift"]
+
+[APP-1203]
+title = "No playable lab after the lab-gap build: he tries the real FERB.app and the two phone builds"
+by = "owner"
+date = 2026-12-05
+status = "active"
+words = "yk what, stop these play labs. you've fucked them up adn havea  bad approach to make it. i had a lab in ferb-glass-lab(in desktop) that was just a mac app adn its replayed so well, yours is shit adn takes a gaziallion tries to work. SO STOP THIS / 2. No lab: I finish the build, make a FERB.app build and the two phone builds, and you try the real apps."
+words_source = "Owner 2026-12-05 in the build session. The second part is the choice he picked from the lead's list and sent back as written."
+rule = "Refines APP-1192: its last sentence (a playable lab of the real UI, replays covering every screen) no longer holds and T-1374 is dropped. When the lab-gap build is done he gets a FERB.app build and the two phone builds, tries the real apps, and what he sees is iterated on. APP-1191 is not changed by this. The lab he named as one that replayed well is ~/Desktop/ferb-glass-lab, a single Mac app."
+untestable = "How work is presented to the owner, not app behaviour."
+
+[APP-1204]
+title = "Parts of older owner decisions the lab-gap build replaced on the Mac; each otherwise in force"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192, on the Mac; none is superseded whole, only the named part gave way. APP-300: the request card's foot has no 'N of M done' line. APP-637: Memory's Change panel has no 'Correct in chat…'. APP-685: the open chat's strip has no Skip tour. APP-715: a picture or document waiting in the composer opens above the row; a file thing's verbs are Open, then Show in Finder. APP-725: folds say 'Show more'; in a request a long answer is a document with Read. APP-747: the pill's 'needs you' is amber. APP-762: no bell glyph. APP-1152: the open toast stack has one close and 'Fewer' on top."
+why = "APP-1192 says an older decision is superseded where its change lands, but these changed only in part; marking a whole record superseded would leave the rest without a decision. Named in the agents' ledgers of 2026-12-04/05; the owner has not looked at them one by one."
+untestable = "A list of which parts of other records still hold; each part's behaviour is tested under APP-1192 where it was built."
+
+[APP-1205]
+title = "Parts of older owner decisions the lab-gap build replaced in cards and on the phones"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192; none is superseded whole, only the named part gave way. APP-823: the event, payment, send and schedules cards are the lab's things, and a kept memory is a mark in his bubble, not a Remembered card. APP-1140: on the phones the sign-in pills carry the lab's plain marks; FERB.app keeps the logos. HAND-424: tour lines name the profile alone; rows draw browser and account after the name. PHN-620: the press follows the lab's numbers. PHN-770: a question is docked on today's composer and under Home's Needs you, not placed after its turn."
+why = "APP-1192 says an older decision is superseded where its change lands, but these changed only in part; marking a whole record superseded would leave the rest without a decision. Named in the agents' ledgers of 2026-12-04/05; the owner has not looked at them one by one."
+untestable = "A list of which parts of other records still hold; each part's behaviour is tested under APP-1192 where it was built."
+
+[APP-1206]
+title = "Parts of older agent rulings the lab-gap build replaced; each otherwise in force"
+by = "agent"
+date = 2026-12-05
+status = "active"
+rule = "For APP-1192; none is superseded whole. APP-736: as HAND-424 in APP-1205. APP-746: the window's place stands; the rise is the content's. APP-1162: the Insomnia card has no helper fix; its warning sheet keeps it. APP-1165, APP-1171: no fix button on the update-failed and not-FERB toasts, under the window's sidebar foot, or beside notes on the phones' Mac tab and Files. APP-1168: a repeating schedule has no Cancel beside its switch. PHN-621: press 0.97, 85%, 0.16 s. PHN-855: Today's question draws no task name line."
+why = "APP-1192 says an older decision is superseded where its change lands, but these changed only in part; marking a whole record superseded would leave the rest without a decision. Named in the agents' ledgers of 2026-12-04/05; the owner has not looked at them one by one."
+untestable = "A list of which parts of other records still hold; each part's behaviour is tested under APP-1192 where it was built."

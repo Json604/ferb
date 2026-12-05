@@ -837,30 +837,13 @@ status = "open"
 why = "APP-1161: his lab ~/Desktop/ferb-ui-redesign, gaps closed on 2026-12-03; a plan per part first (tokens, Settings, window, first run, phones, then the request card and the rest), each superseding the decisions it replaces as it lands."
 decisions = ["APP-1161"]
 
-[T-1372]
-title = "Build ORCH-806: a tool to show the owner an image in a reply or on a question, on the Mac and phones"
-area = "orchestration"
-kind = "build"
-status = "open"
-why = "Owner 2026-12-04 (ORCH-806). Today only a payment question carries a picture (GATE-579) and a task's files show as files to open; nothing draws an image in chat."
-decisions = ["ORCH-806", "ORCH-807"]
-
 [T-1373]
 title = "Build APP-1192: every lab gap as the lab, on the Mac and both phones"
 area = "app"
 kind = "build"
 status = "open"
-why = "The lab audit of 2026-12-04 lists 569 places the apps don't draw what the lab draws; given files landed in 8d4dd958 (Mac) and 2324cd20 (phones). He chose all of it, older decisions and fix buttons too (APP-1192)."
-decisions = ["APP-1189", "APP-1161", "APP-1192"]
-
-[T-1374]
-title = "After T-1373: a playable lab of the real FERB UI on the Mac and phones, replays for every screen"
-area = "app"
-kind = "build"
-status = "open"
-why = "Owner 2026-12-04 (APP-1192): once every lab gap is built on every device, he plays with the actual UI; some screens may need real actions."
-decisions = ["APP-1192", "APP-1191"]
-after = ["T-1373"]
+why = "The lab audit of 2026-12-04 lists 569 places the apps don't draw what the lab draws (APP-1192). Built on rust by 2026-12-05, ORCH-806's image tool with it; open until his verdict on the real builds (APP-1203). Rows still part or not built: kb/local/build-1192/status.md."
+decisions = ["APP-1189", "APP-1161", "APP-1192", "APP-1203", "ORCH-806"]
 
 [T-1375]
 title = "Test task.paused's why and the paused row through a driven pause"
@@ -877,3 +860,11 @@ kind = "chore"
 status = "open"
 why = "ORCH-817, ORCH-818 and ORCH-819 (agent e1, 2026-12-04) are compiled and ride paths the replays cover, but no test reads a running row, ends a request with parts through card_facts, or lists a schedule whose last run failed."
 decisions = ["ORCH-817", "ORCH-818", "ORCH-819"]
+
+[T-1377]
+title = "Android's LabCompareShotsTest sometimes aborts its test JVM at the first native drawing"
+area = "phone"
+kind = "chore"
+status = "open"
+why = "Found 2026-12-05 in T-1373: Robolectric's JniConstants says `Class not found: java/nio/FloatBuffer` (or ShortBuffer), exit 134, at the class's first test. 1 of 6 runs alone, 7 of 14 full runs on a loaded Mac; a rerun passes. The class is T-1369's; no cause traced. It can fail the push gate."
+decisions = ["APP-1161"]
