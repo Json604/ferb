@@ -60,6 +60,7 @@ value notice_hex | BuildParts: None means random notice ids.
 value loop_thread | group A starts its own loop thread when given none.
 value shown | A secret question's data: no picture shown.
 value kind | A secret question's data: no kind named.
+value boxes | A secret question's data: mac.secret names no split boxes (GATE-642: only browser.secret's split_elements does).
 value state | A capture's web-secrets answer: no state read.
 value tab | A capture's web-secrets answer: no tab named.
 value sub | A refused logs stream holds no subscription.
